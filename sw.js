@@ -1,15 +1,39 @@
-self.addEventListener('install', event => {
+const CACHE = 'kinagin-v6';
+const FILES = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './report.html'];
+
+self.addEventListener('install', function (event) {
   event.waitUntil(
-    caches.open('kinagin-v5').then(cache => {
-      return cache.addAll(['./index.html', './manifest.json']);
+    caches.open(CACHE).then(function (cache) {
+      return cache.addAll(FILES);
+    }).then(function () {
+      return self.skipWaiting();
     })
   );
 });
 
-self.addEventListener('fetch', event => {
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.filter(function (key) { return key !== CACHE; }).map(function (key) {
+        return caches.delete(key);
+      }));
+    }).then(function () {
+      return self.clients.claim();
+    })
+  );
+});
+
+self.addEventListener('fetch', function (event) {
+  if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then(response => {
-      return response || fetch(event.request);
+    fetch(event.request).then(function (response) {
+      const copy = response.clone();
+      caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
+      return response;
+    }).catch(function () {
+      return caches.match(event.request).then(function (cached) {
+        return cached || caches.match('./index.html');
+      });
     })
   );
 });
