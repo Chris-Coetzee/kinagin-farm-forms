@@ -6,11 +6,12 @@
   <meta name="theme-color" content="#2d6a4f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Kinagin">
   <title>Kinagin Farm Forms</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon-192.png">
-  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f4f0; color: #1a1a1a; min-height: 100vh; }
@@ -64,9 +65,10 @@
     <!-- Home Screen -->
     <div id="home" class="home-grid">
       <div class="form-card" id="installCard">
-        <h2>Install on Android</h2>
-        <p id="installHelp">Open this page in Chrome on the phone. Tap the menu (three dots), then Install app or Add to Home screen. It then opens like any other app, with the Kinagin icon.</p>
+        <h2 id="installTitle">Add to this phone</h2>
+        <p id="installHelp">Open this page in Safari on an iPhone, or Chrome on an Android phone, then add it to the home screen.</p>
         <button type="button" id="installBtn" style="display:none; margin-top:12px;" onclick="installApp()">Install app</button>
+        <button type="button" id="copyLinkBtn" class="secondary" style="display:none;" onclick="copyAppLink()">Copy link for Safari</button>
       </div>
       <div class="form-card" onclick="openForm('spray')">
         <h2>Spray Records</h2>
@@ -1509,6 +1511,41 @@
     addSprayProduct();
     addInsectRow();
     addHarvestBin();
+
+    (function setupInstallCard() {
+      const title = document.getElementById('installTitle');
+      const help = document.getElementById('installHelp');
+      const card = document.getElementById('installCard');
+      const ua = navigator.userAgent || '';
+      const ios = /iPad|iPhone|iPod/.test(ua);
+      const iosChrome = /CriOS/.test(ua);
+      const android = /Android/.test(ua);
+      if (window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches) {
+        if (card) card.style.display = 'none';
+        return;
+      }
+      if (ios && iosChrome) {
+        title.textContent = 'Open this in Safari';
+        help.innerHTML = 'An iPhone will not install the app from Chrome.<br><br>1. Tap <b>Copy link for Safari</b>.<br>2. Open the <b>Safari</b> app and paste the link.<br>3. Tap the <b>Share</b> button (square with an arrow).<br>4. Tap <b>Add to Home Screen</b>, then <b>Add</b>.';
+        document.getElementById('copyLinkBtn').style.display = 'block';
+      } else if (ios) {
+        title.textContent = 'Add to iPhone';
+        help.innerHTML = '1. Tap the <b>Share</b> button at the bottom of Safari (the square with an arrow pointing up).<br>2. Scroll the list and tap <b>Add to Home Screen</b>.<br>3. Tap <b>Add</b>.<br><br>The Kinagin icon then opens the forms like an app.';
+      } else if (android) {
+        title.textContent = 'Install on Android';
+        help.textContent = 'Tap the three dots in Chrome, then Install app or Add to Home screen.';
+      }
+    })();
+
+    function copyAppLink() {
+      const link = location.href;
+      const done = function () { alert('Link copied. Open Safari and paste it into the address bar.'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(done).catch(function () { window.prompt('Copy this link into Safari:', link); });
+      } else {
+        window.prompt('Copy this link into Safari:', link);
+      }
+    }
 
     let deferredInstall = null;
     window.addEventListener('beforeinstallprompt', function (event) {

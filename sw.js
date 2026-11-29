@@ -1,5 +1,5 @@
-const CACHE = 'kinagin-v6';
-const FILES = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './report.html'];
+const CACHE = 'kinagin-v7';
+const FILES = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './report.html'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
