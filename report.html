@@ -47,7 +47,13 @@
           <option value="irrigation">Irrigation</option>
           <option value="fertigation">Fertigation</option>
           <option value="harvest">Harvesting</option>
-          <option value="fuel">Diesel & Petrol</option>
+          <option value="fuel">Diesel &amp; Petrol</option>
+          <option value="chemical">Chemical Stock</option>
+          <option value="calibration">Calibration</option>
+          <option value="maintenance">Maintenance &amp; Cleaning</option>
+          <option value="car">Corrective Actions</option>
+          <option value="training">Training Register</option>
+          <option value="visitor">Visitor Log</option>
         </select>
         <label for="fromDate">From</label>
         <input type="date" id="fromDate">
@@ -68,19 +74,28 @@
       spray: 'Spray Records',
       insect: 'Insect Reports',
       irrigation: 'Irrigation',
-      fertigation: 'Fertigation',
+      fertigation: 'Fertiliser Applications (Fertigation tab)',
       harvest: 'Harvesting',
-      fuel: 'Diesel & Petrol'
+      fuel: 'Diesel & Petrol',
+      chemical: 'Chemical Stock',
+      calibration: 'Calibration',
+      maintenance: 'Maintenance & Cleaning',
+      car: 'Corrective Actions',
+      training: 'Training Register',
+      visitor: 'Visitor Log'
     };
 
     const saved = localStorage.getItem('kinaginSyncUrl') || '';
     document.getElementById('syncUrl').value = saved;
 
-    const today = new Date().toISOString().split('T')[0];
+    function localDateString(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    const today = localDateString(new Date());
     document.getElementById('toDate').value = today;
     const monthAgo = new Date();
     monthAgo.setDate(monthAgo.getDate() - 30);
-    document.getElementById('fromDate').value = monthAgo.toISOString().split('T')[0];
+    document.getElementById('fromDate').value = localDateString(monthAgo);
 
     function saveUrl() {
       const url = document.getElementById('syncUrl').value.trim();
@@ -93,9 +108,11 @@
 
     function esc(value) {
       return String(value == null ? '' : value)
-        .replace(/&/g, '&')
-        .replace(/</g, '<')
-        .replace(/>/g, '>');
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function rowDate(row) {
@@ -142,13 +159,13 @@
 
     function cellHtml(value, header) {
       const text = String(value == null ? '' : value);
-      const isImage = text.indexOf('data:image') === 0 ||
-        ((header === 'Photo' || header === 'Signature') && /^https?:\/\//.test(text));
+      const isImage = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(text) ||
+        ((header === 'Photo' || header === 'Signature') && /^https:\/\/[^\s"'<>]+$/.test(text));
       if (isImage) {
         const style = header === 'Photo'
           ? 'height:180px; max-width:260px;'
           : 'height:70px; max-width:180px; background:#fff;';
-        return '<img alt="' + esc(header || 'image') + '" src="' + text + '" style="' + style + '">';
+        return '<img alt="' + esc(header || 'image') + '" src="' + esc(text) + '" style="' + style + '">';
       }
       return esc(text);
     }
@@ -185,7 +202,8 @@
         area.innerHTML = '<p class="error">Could not reach the Web App URL. Check it ends with /exec and that the deployment access is Anyone.</p>';
       };
       const join = url.indexOf('?') === -1 ? '?' : '&';
-      script.src = url + join + 'type=' + encodeURIComponent(type) + '&callback=' + cbName;
+      const token = (localStorage.getItem('kinaginSyncToken') || '').trim();
+      script.src = url + join + 'type=' + encodeURIComponent(type) + (token ? '&token=' + encodeURIComponent(token) : '') + '&callback=' + cbName;
       document.body.appendChild(script);
     }
   </script>
