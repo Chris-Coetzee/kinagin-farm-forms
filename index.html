@@ -52,6 +52,23 @@
     .record-item:last-child { border: none; }
     footer { text-align: center; padding: 20px; font-size: 0.8rem; color: #666; }
     @media (max-width: 480px) { .container { padding: 12px; } }
+
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row2 .field { margin-bottom: 16px; }
+    .repeat-row .row2 input, .repeat-row .row2 select { margin-bottom: 8px; }
+    .home-heading { font-size: 0.95rem; color: #2d6a4f; margin: 10px 2px 0; }
+    .sync-banner { background: #fff3cd; color: #6b5200; border-radius: 12px; padding: 14px 16px; font-size: 0.9rem; border-left: 5px solid #e0a800; }
+    .sync-banner button { margin-top: 10px; }
+    .whp-box { border-radius: 8px; padding: 12px; font-size: 0.9rem; background: #eef2ee; }
+    .whp-box.ok { background: #d4edda; color: #155724; }
+    .whp-box.caution { background: #fff3cd; color: #6b5200; }
+    .whp-box.stop { background: #f8d7da; color: #721c24; }
+    .info-box { background: #e8f1fb; color: #0b3d6b; border-radius: 8px; padding: 10px 12px; font-size: 0.88rem; margin-top: 8px; }
+    .badge { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 10px; margin-left: 6px; }
+    .badge.synced { background: #d4edda; color: #155724; }
+    .badge.waiting { background: #fff3cd; color: #6b5200; }
+    .badge.local { background: #f8d7da; color: #721c24; }
+    .checkline { font-weight: 600; }
   </style>
 </head>
 <body>
@@ -62,7 +79,6 @@
   </header>
 
   <div class="container">
-    <!-- Home Screen -->
     <div id="home" class="home-grid">
       <div class="form-card" id="installCard">
         <h2 id="installTitle">Add to this phone</h2>
@@ -70,9 +86,11 @@
         <button type="button" id="installBtn" style="display:none; margin-top:12px;" onclick="installApp()">Install app</button>
         <button type="button" id="copyLinkBtn" class="secondary" style="display:none;" onclick="copyAppLink()">Copy link for Safari</button>
       </div>
+      <div id="syncBanner" class="sync-banner" style="display:none;"></div>
+      <h3 class="home-heading">Field records</h3>
       <div class="form-card" onclick="openForm('spray')">
         <h2>Spray Records</h2>
-        <p>Chemical applications – Freshcare compliant</p>
+        <p>Chemical applications, with withholding periods</p>
       </div>
       <div class="form-card" onclick="openForm('insect')">
         <h2>Insect Reports</h2>
@@ -83,20 +101,46 @@
         <p>Water applied to blocks</p>
       </div>
       <div class="form-card" onclick="openForm('fertigation')">
-        <h2>Fertigation of Blocks</h2>
-        <p>Fertiliser applications via irrigation</p>
+        <h2>Fertiliser Applications</h2>
+        <p>Fertigation, spreading, foliar and compost</p>
       </div>
       <div class="form-card" onclick="openForm('harvest')">
         <h2>Harvesting Records</h2>
-        <p>Yield, variety and destination</p>
+        <p>Bins, lot ID and withholding period check</p>
       </div>
       <div class="form-card" onclick="openForm('fuel')">
-        <h2>Diesel & Petrol</h2>
+        <h2>Diesel &amp; Petrol</h2>
         <p>Fuel usage by equipment</p>
       </div>
+      <h3 class="home-heading">Freshcare registers and logs</h3>
+      <div class="form-card" onclick="openForm('chemical')">
+        <h2>Chemical Stock</h2>
+        <p>Chemicals received, used, disposed or counted</p>
+      </div>
+      <div class="form-card" onclick="openForm('calibration')">
+        <h2>Calibration</h2>
+        <p>Sprayers, injectors, spreaders and scales</p>
+      </div>
+      <div class="form-card" onclick="openForm('maintenance')">
+        <h2>Maintenance &amp; Cleaning</h2>
+        <p>Repairs, servicing and cleaning records</p>
+      </div>
+      <div class="form-card" onclick="openForm('car')">
+        <h2>Corrective Actions &amp; Complaints</h2>
+        <p>Problems found, root cause and fixes</p>
+      </div>
+      <div class="form-card" onclick="openForm('training')">
+        <h2>Training Register</h2>
+        <p>Inductions, chemical training and expiry dates</p>
+      </div>
+      <div class="form-card" onclick="openForm('visitor')">
+        <h2>Visitor Sign-in</h2>
+        <p>Health declaration and hygiene briefing</p>
+      </div>
+      <h3 class="home-heading">This phone</h3>
       <div class="form-card" onclick="showRecords()">
         <h2>View Saved Records</h2>
-        <p>All submissions stored on this phone</p>
+        <p>Records on this phone and whether they reached the Google Sheet</p>
       </div>
       <div class="form-card" onclick="showSettings()">
         <h2>Cloud Sync Settings</h2>
@@ -104,26 +148,34 @@
       </div>
     </div>
 
-    <!-- Settings -->
     <div id="settings" class="form-view">
       <h2 style="margin-bottom:12px;">Cloud Sync</h2>
       <div class="field">
         <label>Google Apps Script Web App URL</label>
         <input type="url" id="syncUrl" placeholder="Paste the Web App URL here" value="">
       </div>
-      <p style="font-size:0.85rem; color:#666; margin-bottom:16px;">
-        Once set, every new record will be sent to your shared Google Sheet when the phone has internet. Local copy is always kept.
+      <div class="field">
+        <label>Sync key (optional)</label>
+        <input type="text" id="syncToken" placeholder="Only if a KINAGIN_TOKEN is set in the Apps Script" autocomplete="off">
+      </div>
+      <p style="font-size:0.85rem; color:#666; margin-bottom:8px;">
+        Every record is kept on this phone and sent to the Google Sheet when the phone has signal. Records that could not be sent are retried automatically.
       </p>
-      <button onclick="saveSyncUrl()">Save Sync URL</button>
+      <p id="syncStatusText" class="note" style="margin-bottom:16px;"></p>
+      <button onclick="saveSyncUrl()">Save Sync Settings</button>
+      <button class="secondary" onclick="syncNow()">Sync now</button>
       <button class="secondary" onclick="showHome()">Back</button>
     </div>
 
     <!-- Spray Form -->
     <div id="spray" class="form-view">
-      <div class="success" id="spraySuccess">Spray record saved successfully.</div>
-      <form onsubmit="saveForm(event, 'spray')">
-        <div class="field"><label>Date</label><input type="date" name="date" required></div>
-        <div class="field"><label>Start Time</label><input type="time" name="startTime" required></div>
+      <div class="success" id="spraySuccess">Spray record saved.</div>
+      <form onsubmit="return saveForm(event, 'spray')">
+        <div class="field"><label>Date</label><input type="date" name="date" required onchange="updateSprayEhd()"></div>
+        <div class="row2">
+          <div class="field"><label>Start time</label><input type="time" name="startTime" required></div>
+          <div class="field"><label>Finish time</label><input type="time" name="finishTime" required></div>
+        </div>
         <div class="field"><label>Blocks (tick all that were sprayed)</label>
           <div id="sprayBlocks" class="block-picker"></div>
         </div>
@@ -139,89 +191,49 @@
           <select name="sprayType" id="sprayType" required onchange="sprayTypeChanged()">
             <option value="">Select type</option>
             <option>Insecticide</option>
+            <option>Fungicide</option>
             <option>Herbicide</option>
+            <option value="Other">Other (miticide, growth regulator, foliar nutrient)</option>
           </select>
         </div>
         <div class="field">
           <label>Products</label>
+          <p class="note" style="margin-bottom:8px;">For each product: name, batch, rate and withholding period (WHP) from the label. Put 0 if the label has no WHP.</p>
           <div id="sprayProducts"></div>
           <button type="button" class="secondary" onclick="addSprayProduct()">Add another product</button>
         </div>
+        <div class="field"><label>Earliest harvest date</label>
+          <input type="text" id="sprayEhdView" readonly placeholder="Worked out from the date and the longest WHP">
+          <input type="hidden" name="ehd" id="sprayEhd">
+          <p class="note" id="sprayEhdNote"></p>
+        </div>
+        <div class="field"><label>Reason for spraying (optional)</label><input type="text" name="reason" placeholder="e.g. trap counts over threshold, weeds in rows"></div>
+        <div class="row2">
+          <div class="field"><label>Total spray volume (L)</label><input type="number" name="totalVolume" min="0" step="any" inputmode="decimal" required></div>
+          <div class="field"><label>Tanks (optional)</label><input type="number" name="tanks" min="0" step="0.5" inputmode="decimal"></div>
+        </div>
+        <div class="field"><label>Area sprayed, hectares (optional)</label><input type="number" name="areaHa" min="0" step="0.01" inputmode="decimal"></div>
         <div class="field"><label>Sprayer</label>
           <select name="equipment" required>
             <option value="">Select sprayer</option>
             <option>Sullivan</option>
             <option>Sullivan Avo Jet</option>
             <option>Herbicide sprayer</option>
+            <option>Knapsack / spot sprayer</option>
+            <option value="Other">Other (write it in notes)</option>
           </select>
         </div>
-        <div class="field"><label>Wind Speed</label>
-          <select name="windSpeed">
-            <option value="">Select speed</option>
-            <option>1</option>
-            <option>2</option>
-            <option>3</option>
-            <option>4</option>
-            <option>5</option>
-            <option>6</option>
-            <option>7</option>
-            <option>8</option>
-            <option>9</option>
-            <option>10</option>
-            <option>11</option>
-            <option>12</option>
-            <option>13</option>
-            <option>14</option>
-            <option>15</option>
-            <option>16</option>
-            <option>17</option>
-            <option>18</option>
-            <option>19</option>
-            <option>20</option>
-          </select>
+        <div class="row2">
+          <div class="field"><label>Wind speed (km/h)</label><select name="windSpeed" required><option value="">Select speed</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>17</option><option>18</option><option>19</option><option>20</option><option value="Over 20">Over 20</option></select></div>
+          <div class="field"><label>Wind direction</label><select name="windDirection" required><option value="">Select direction</option><option>Calm / variable</option><option>North</option><option>North East</option><option>East</option><option>South East</option><option>South</option><option>South West</option><option>West</option><option>North West</option></select></div>
         </div>
-        <div class="field"><label>Wind Direction</label>
-          <select name="windDirection">
-            <option value="">Select direction</option>
-            <option>North</option>
-            <option>North East</option>
-            <option>East</option>
-            <option>South East</option>
-            <option>South</option>
-            <option>South West</option>
-            <option>West</option>
-            <option>North West</option>
-          </select>
+        <div class="field"><label>Temperature, &deg;C (optional)</label><input type="number" name="temperature" step="0.5" inputmode="decimal"></div>
+        <div class="field">
+          <label class="checkline"><input type="checkbox" name="driftIncident" value="Yes" onchange="sprayDriftChanged()"> Possible spray drift off target</label>
+          <div id="driftDetailsBox" style="display:none;"><textarea name="driftDetails" id="driftDetails" placeholder="What happened, where it drifted, and what was done"></textarea></div>
         </div>
-        <div class="field"><label>Applicator Name</label>
-          <select name="applicator" required>
-            <option value="">Select name</option>
-            <option>Anthony Abednico</option>
-            <option>Asinate Koyamaibole</option>
-            <option>Bill Atyson</option>
-            <option>Bride Bill</option>
-            <option>Chris Coetzee</option>
-            <option>Fabian Young</option>
-            <option>James Ruben</option>
-            <option>Jason Halo</option>
-            <option>Jeffrey Zhou</option>
-            <option>Jialiang Ge</option>
-            <option>Joanna J</option>
-            <option>John S</option>
-            <option>Jolly L</option>
-            <option>Julian Walsae</option>
-            <option>Ken Liang</option>
-            <option>Lingda Wei</option>
-            <option>Maurice Joel</option>
-            <option>Michael Willie</option>
-            <option>Philimon Bakon</option>
-            <option>Sheng Wei</option>
-            <option>Steven Si</option>
-            <option>Wayne Taylor</option>
-            <option>Yiling Liu</option>
-            <option>Yuxiu Tang</option>
-          </select>
-        </div>
+        <div class="field"><label>Applicator Name</label><select name="applicator" class="people" required></select></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <div class="field"><label>Photo (optional)</label><input type="file" name="photo" accept="image/*" capture="environment" onchange="previewPhoto(this, 'sprayPreview')"></div>
         <img id="sprayPreview" class="photo-preview" style="display:none;">
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
@@ -233,7 +245,7 @@
     <!-- Insect Form -->
     <div id="insect" class="form-view">
       <div class="success" id="insectSuccess">Insect report saved.</div>
-      <form onsubmit="saveForm(event, 'insect')">
+      <form onsubmit="return saveForm(event, 'insect')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Block</label>
           <select name="block" id="insectBlock" required onchange="blockSelectChanged('insectBlock','insectCrop','insectCropNote')">
@@ -360,38 +372,19 @@
           <div id="insectRows"></div>
           <button type="button" class="secondary" onclick="addInsectRow()">Add another insect</button>
         </div>
+        <div class="field">
+          <label class="checkline"><input type="checkbox" name="exoticSuspected" value="Yes" onchange="exoticChanged()"> Unusual or possibly exotic pest seen</label>
+          <div id="exoticBox" class="info-box" style="display:none;">Report it to the Exotic Plant Pest Hotline on 1800 084 881 and keep the photo.
+            <label class="checkline" style="margin-top:8px;"><input type="checkbox" name="hotlineReported" value="Yes"> Reported to the hotline</label>
+          </div>
+        </div>
         <div class="field"><label>Photo of trap (required)</label><input type="file" name="photo" accept="image/*" capture="environment" onchange="previewPhoto(this, 'insectPreview')"></div>
         <img id="insectPreview" class="photo-preview" style="display:none;">
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Recorded By</label>
-          <select name="recorder" required>
-            <option value="">Select name</option>
-            <option>Anthony Abednico</option>
-            <option>Asinate Koyamaibole</option>
-            <option>Bill Atyson</option>
-            <option>Bride Bill</option>
-            <option>Chris Coetzee</option>
-            <option>Fabian Young</option>
-            <option>James Ruben</option>
-            <option>Jason Halo</option>
-            <option>Jeffrey Zhou</option>
-            <option>Jialiang Ge</option>
-            <option>Joanna J</option>
-            <option>John S</option>
-            <option>Jolly L</option>
-            <option>Julian Walsae</option>
-            <option>Ken Liang</option>
-            <option>Lingda Wei</option>
-            <option>Maurice Joel</option>
-            <option>Michael Willie</option>
-            <option>Philimon Bakon</option>
-            <option>Sheng Wei</option>
-            <option>Steven Si</option>
-            <option>Wayne Taylor</option>
-            <option>Yiling Liu</option>
-            <option>Yuxiu Tang</option>
-          </select>
+          <select name="recorder" class="people" required></select>
         </div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Insect Report</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
@@ -400,7 +393,7 @@
     <!-- Irrigation Form -->
     <div id="irrigation" class="form-view">
       <div class="success" id="irrigationSuccess">Irrigation record saved.</div>
-      <form onsubmit="saveForm(event, 'irrigation')">
+      <form onsubmit="return saveForm(event, 'irrigation')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Blocks (tick all that were irrigated)</label>
           <div id="irrigationBlocks" class="block-picker"></div>
@@ -417,45 +410,32 @@
             <option>Drippers</option>
           </select>
         </div>
-        <div class="field"><label>Operator</label>
-          <select name="operator" required>
-            <option value="">Select name</option>
-            <option>Anthony Abednico</option>
-            <option>Asinate Koyamaibole</option>
-            <option>Bill Atyson</option>
-            <option>Bride Bill</option>
-            <option>Chris Coetzee</option>
-            <option>Fabian Young</option>
-            <option>James Ruben</option>
-            <option>Jason Halo</option>
-            <option>Jeffrey Zhou</option>
-            <option>Jialiang Ge</option>
-            <option>Joanna J</option>
-            <option>John S</option>
-            <option>Jolly L</option>
-            <option>Julian Walsae</option>
-            <option>Ken Liang</option>
-            <option>Lingda Wei</option>
-            <option>Maurice Joel</option>
-            <option>Michael Willie</option>
-            <option>Philimon Bakon</option>
-            <option>Sheng Wei</option>
-            <option>Steven Si</option>
-            <option>Wayne Taylor</option>
-            <option>Yiling Liu</option>
-            <option>Yuxiu Tang</option>
+        <div class="field"><label>Water source</label>
+          <select name="waterSource" required>
+            <option value="">Select source</option>
+            <option>River</option>
+            <option>Dam</option>
+            <option>Bore</option>
+            <option>Rainwater tank</option>
+            <option>Town water</option>
+            <option>Other</option>
           </select>
         </div>
+        <div class="field"><label>Volume applied, kL (optional, if metered)</label><input type="number" name="volume" min="0" step="0.1" inputmode="decimal"></div>
+        <div class="field"><label>Operator</label>
+          <select name="operator" class="people" required></select>
+        </div>
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Irrigation Record</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
     </div>
 
-    <!-- Fertigation Form -->
+    <!-- Fertiliser Applications Form (type stays "fertigation" so the sheet tab is unchanged) -->
     <div id="fertigation" class="form-view">
-      <div class="success" id="fertigationSuccess">Fertigation record saved.</div>
-      <form onsubmit="saveForm(event, 'fertigation')">
+      <div class="success" id="fertigationSuccess">Fertiliser record saved.</div>
+      <form onsubmit="return saveForm(event, 'fertigation')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Block</label>
           <select name="block" id="fertigationBlock" required onchange="blockSelectChanged('fertigationBlock','fertigationCrop','fertigationCropNote')">
@@ -576,40 +556,35 @@
           <input name="crop" id="fertigationCrop" readonly placeholder="Filled in from the block">
           <p id="fertigationCropNote" class="note"></p>
         </div>
-        <div class="field"><label>Product</label><input type="text" name="product" required></div>
-        <div class="field"><label>Rate / Quantity</label><input type="text" name="rate" required></div>
-        <div class="field"><label>Method of Application</label><input type="text" name="method" value="Fertigation"></div>
-        <div class="field"><label>Operator</label>
-          <select name="operator" required>
-            <option value="">Select name</option>
-            <option>Anthony Abednico</option>
-            <option>Asinate Koyamaibole</option>
-            <option>Bill Atyson</option>
-            <option>Bride Bill</option>
-            <option>Chris Coetzee</option>
-            <option>Fabian Young</option>
-            <option>James Ruben</option>
-            <option>Jason Halo</option>
-            <option>Jeffrey Zhou</option>
-            <option>Jialiang Ge</option>
-            <option>Joanna J</option>
-            <option>John S</option>
-            <option>Jolly L</option>
-            <option>Julian Walsae</option>
-            <option>Ken Liang</option>
-            <option>Lingda Wei</option>
-            <option>Maurice Joel</option>
-            <option>Michael Willie</option>
-            <option>Philimon Bakon</option>
-            <option>Sheng Wei</option>
-            <option>Steven Si</option>
-            <option>Wayne Taylor</option>
-            <option>Yiling Liu</option>
-            <option>Yuxiu Tang</option>
+        <div class="field"><label>Method of application</label>
+          <select name="method" id="fertMethod" required onchange="fertMethodChanged()">
+            <option>Fertigation</option>
+            <option>Broadcast / spreader</option>
+            <option>Foliar spray</option>
+            <option>Compost / manure</option>
+            <option>Other</option>
           </select>
         </div>
+        <div class="field"><label>Product</label><input type="text" name="product" required></div>
+        <div class="field"><label>Batch number (if on the bag or drum)</label><input type="text" name="batch"></div>
+        <div class="row2">
+          <div class="field"><label>Rate</label><input type="number" name="rateAmount" min="0" step="any" inputmode="decimal" required></div>
+          <div class="field"><label>Rate unit</label><select name="rateUnit" required><option value="">Unit</option><option>kg/ha</option><option>g/ha</option><option>L/ha</option><option>mL/ha</option><option>kg/block</option><option>L/block</option><option>kg/tree</option><option>g/tree</option><option>L/1000 L</option></select></div>
+        </div>
+        <div class="field"><label>Total quantity applied (optional)</label><input type="text" name="quantityApplied" placeholder="e.g. 200 kg, 40 L"></div>
+        <div class="field"><label>Equipment (optional)</label><input type="text" name="equipmentUsed" placeholder="e.g. fertigation injector 1, spreader"></div>
+        <div id="fertWindBox" style="display:none;">
+          <div class="row2">
+            <div class="field"><label>Wind speed (km/h)</label><select name="windSpeed" id="fertWindSpeed"><option value="">Select speed</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>17</option><option>18</option><option>19</option><option>20</option><option value="Over 20">Over 20</option></select></div>
+            <div class="field"><label>Wind direction</label><select name="windDirection" id="fertWindDir"><option value="">Select direction</option><option>Calm / variable</option><option>North</option><option>North East</option><option>East</option><option>South East</option><option>South</option><option>South West</option><option>West</option><option>North West</option></select></div>
+          </div>
+        </div>
+        <div class="field"><label>Operator</label>
+          <select name="operator" class="people" required></select>
+        </div>
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
-        <button type="submit">Save Fertigation Record</button>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Fertiliser Record</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
     </div>
@@ -617,10 +592,10 @@
     <!-- Harvest Form -->
     <div id="harvest" class="form-view">
       <div class="success" id="harvestSuccess">Harvest record saved.</div>
-      <form onsubmit="saveForm(event, 'harvest')">
-        <div class="field"><label>Harvest Date</label><input type="date" name="date" required></div>
+      <form onsubmit="return saveForm(event, 'harvest')">
+        <div class="field"><label>Harvest Date</label><input type="date" name="date" required onchange="harvestRefresh()"></div>
         <div class="field"><label>Block</label>
-          <select name="block" id="harvestBlock" required onchange="blockSelectChanged('harvestBlock','harvestCrop','harvestCropNote')">
+          <select name="block" id="harvestBlock" required onchange="blockSelectChanged('harvestBlock','harvestCrop','harvestCropNote'); harvestRefresh();">
             <option value="">Select block</option>
             <optgroup label="Macadamia">
               <option>Mac 1a</option>
@@ -762,6 +737,12 @@
           <div id="harvestBins"></div>
           <button type="button" class="secondary" onclick="addHarvestBin()">Add another bin</button>
         </div>
+        <div class="field"><label>Lot / batch ID</label>
+          <input type="text" name="lotId" id="harvestLot" required oninput="this.dataset.manual='1'">
+          <p class="note">Made from the block and date. Write it on the delivery docket so the load can be traced.</p>
+        </div>
+        <div class="field"><label>Picker / crew</label><input type="text" name="crew" required placeholder="Names or crew leader" list="peopleList"></div>
+        <div class="field"><label>Estimated weight, kg (optional)</label><input type="number" name="weightKg" min="0" step="1" inputmode="decimal"></div>
         <div class="field"><label>Destination</label>
           <select name="destination" required>
             <option value="">Select destination</option>
@@ -770,36 +751,22 @@
             <option>Cold Room</option>
           </select>
         </div>
+        <div class="field"><label>Customer / processor (optional)</label><input type="text" name="customer" placeholder="e.g. processor or packhouse name"></div>
+        <div class="field"><label>Delivery docket number (optional)</label><input type="text" name="docket"></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="binCheck" value="Yes" required> Bins checked: clean, no foreign objects, pests, nails or damage</label></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="blockCheck" value="Yes"> Block checked for glass, plastic or other foreign objects before picking</label></div>
+        <div class="field"><label>Withholding period check</label>
+          <div id="harvestWhpBox" class="whp-box">Pick a block and date to check withholding periods.</div>
+          <div id="whpOverrideBox" style="display:none; margin-top:8px;">
+            <label class="checkline"><input type="checkbox" name="whpOverride" id="whpOverride" value="Yes"> Supervisor override (only if the label allows harvest)</label>
+            <input type="text" name="whpOverrideReason" id="whpOverrideReason" placeholder="Reason and supervisor name">
+          </div>
+        </div>
         <div class="field"><label>Recorded By</label>
-          <select name="recorder" required>
-            <option value="">Select name</option>
-            <option>Anthony Abednico</option>
-            <option>Asinate Koyamaibole</option>
-            <option>Bill Atyson</option>
-            <option>Bride Bill</option>
-            <option>Chris Coetzee</option>
-            <option>Fabian Young</option>
-            <option>James Ruben</option>
-            <option>Jason Halo</option>
-            <option>Jeffrey Zhou</option>
-            <option>Jialiang Ge</option>
-            <option>Joanna J</option>
-            <option>John S</option>
-            <option>Jolly L</option>
-            <option>Julian Walsae</option>
-            <option>Ken Liang</option>
-            <option>Lingda Wei</option>
-            <option>Maurice Joel</option>
-            <option>Michael Willie</option>
-            <option>Philimon Bakon</option>
-            <option>Sheng Wei</option>
-            <option>Steven Si</option>
-            <option>Wayne Taylor</option>
-            <option>Yiling Liu</option>
-            <option>Yuxiu Tang</option>
-          </select>
+          <select name="recorder" class="people" required></select>
         </div>
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Harvest Record</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
@@ -808,10 +775,10 @@
     <!-- Fuel Form -->
     <div id="fuel" class="form-view">
       <div class="success" id="fuelSuccess">Fuel record saved.</div>
-      <form onsubmit="saveForm(event, 'fuel')">
+      <form onsubmit="return saveForm(event, 'fuel')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Fuel Type</label>
-          <select name="fuelType" required>
+          <select name="fuelType" required onchange="fuelSourceChanged()">
             <option value="Diesel">Diesel</option>
             <option value="Petrol">Petrol</option>
           </select>
@@ -877,38 +844,27 @@
             <option value="Other">Other</option>
           </select>
         </div>
-        <div class="field"><label>Opening Total</label><input type="number" id="openingTotal" name="openingTotal" step="0.1" required oninput="updateFuelLitres()"></div>
-        <div class="field"><label>Closing Total</label><input type="number" id="closingTotal" name="closingTotal" step="0.1" required oninput="updateFuelLitres()"></div>
-        <div class="field"><label>Litres</label><input type="number" id="fuelLitres" name="litres" step="0.1" required></div>
-        <div class="field"><label>Hours / Odometer (optional)</label><input type="text" name="hours"></div>
-        <div class="field"><label>Filled By</label>
-          <select name="operator" required>
-            <option value="">Select name</option>
-            <option>Anthony Abednico</option>
-            <option>Asinate Koyamaibole</option>
-            <option>Bill Atyson</option>
-            <option>Bride Bill</option>
-            <option>Chris Coetzee</option>
-            <option>Fabian Young</option>
-            <option>James Ruben</option>
-            <option>Jason Halo</option>
-            <option>Jeffrey Zhou</option>
-            <option>Jialiang Ge</option>
-            <option>Joanna J</option>
-            <option>John S</option>
-            <option>Jolly L</option>
-            <option>Julian Walsae</option>
-            <option>Ken Liang</option>
-            <option>Lingda Wei</option>
-            <option>Maurice Joel</option>
-            <option>Michael Willie</option>
-            <option>Philimon Bakon</option>
-            <option>Sheng Wei</option>
-            <option>Steven Si</option>
-            <option>Wayne Taylor</option>
-            <option>Yiling Liu</option>
-            <option>Yuxiu Tang</option>
+        <div class="field"><label>Filled from</label>
+          <select name="fillSource" id="fuelSource" required onchange="fuelSourceChanged()">
+            <option>Farm bowser</option>
+            <option>Jerry can / drum</option>
+            <option>Service station</option>
           </select>
+        </div>
+        <div id="fuelMeterBox">
+          <div class="row2">
+            <div class="field"><label>Bowser opening reading</label><input type="number" id="openingTotal" name="openingTotal" step="0.1" min="0" inputmode="decimal" required oninput="updateFuelLitres()"></div>
+            <div class="field"><label>Bowser closing reading</label><input type="number" id="closingTotal" name="closingTotal" step="0.1" min="0" inputmode="decimal" required oninput="updateFuelLitres()"></div>
+          </div>
+          <p class="note" id="fuelMeterNote" style="margin:-8px 0 12px;"></p>
+        </div>
+        <div class="field"><label>Litres</label><input type="number" id="fuelLitres" name="litres" step="0.1" min="0" inputmode="decimal" required></div>
+        <div class="row2">
+          <div class="field"><label>Odometer, km (optional)</label><input type="number" name="odometer" min="0" step="1" inputmode="numeric"></div>
+          <div class="field"><label>Engine hours (optional)</label><input type="number" name="engineHours" min="0" step="0.1" inputmode="decimal"></div>
+        </div>
+        <div class="field"><label>Filled By</label>
+          <select name="operator" class="people" required></select>
         </div>
         <div class="field"><label>Notes</label><textarea name="notes" id="fuelNotes"></textarea></div>
         <div class="field">
@@ -916,7 +872,235 @@
           <canvas id="fuelSignature" width="600" height="180" style="width:100%; height:140px; border:1px solid #ccc; border-radius:8px; background:#fff; touch-action:none;"></canvas>
           <button type="button" class="secondary" onclick="clearFuelSignature()">Clear signature</button>
         </div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Fuel Record</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Chemical Stock Form (FSQ5 6.03, 11.02, 11.06-11.07) -->
+    <div id="chemical" class="form-view">
+      <div class="success" id="chemicalSuccess">Chemical stock record saved.</div>
+      <form onsubmit="return saveForm(event, 'chemical')">
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>Movement</label>
+          <select name="movement" id="chemMovement" required onchange="chemMovementChanged()">
+            <option value="">Select</option>
+            <option>Received (purchase)</option>
+            <option>Used (not on a spray record)</option>
+            <option>Disposed / returned</option>
+            <option>Stocktake count</option>
+          </select>
+        </div>
+        <div class="field"><label>Product</label><input type="text" name="product" required></div>
+        <div class="field"><label>APVMA registration or permit no. (optional)</label><input type="text" name="apvma"></div>
+        <div class="field"><label>Batch number</label><input type="text" name="batch" required></div>
+        <div class="field"><label>Expiry date (optional)</label><input type="date" name="expiry" data-nodefault="1"></div>
+        <div class="row2">
+          <div class="field"><label>Quantity</label><input type="number" name="quantity" min="0" step="any" inputmode="decimal" required></div>
+          <div class="field"><label>Unit</label><select name="unit" required><option value="">Unit</option><option>L</option><option>mL</option><option>kg</option><option>g</option><option>drums</option><option>units</option></select></div>
+        </div>
+        <div id="chemReceivedBox" style="display:none;">
+          <div class="field"><label>Supplier</label><input type="text" name="supplier" id="chemSupplier"></div>
+          <div class="field"><label>Invoice or docket no. (optional)</label><input type="text" name="invoice"></div>
+        </div>
+        <div id="chemDisposalBox" style="display:none;">
+          <div class="field"><label>Disposal method</label>
+            <select name="disposalMethod" id="chemDisposal">
+              <option value="">Select</option>
+              <option>drumMUSTER (empty drums)</option>
+              <option>ChemClear (unwanted chemical)</option>
+              <option>Returned to supplier</option>
+              <option>Licensed waste contractor</option>
+              <option>Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>Storage location (optional)</label><input type="text" name="location" placeholder="e.g. main chemical shed"></div>
+        <div class="field"><label>Stock on hand after this (optional)</label><input type="number" name="stockAfter" min="0" step="any" inputmode="decimal"></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Chemical Record</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Calibration Form (FSQ5 11.15, 12.13, 15.08) -->
+    <div id="calibration" class="form-view">
+      <div class="success" id="calibrationSuccess">Calibration record saved.</div>
+      <form onsubmit="return saveForm(event, 'calibration')">
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>Equipment</label>
+          <select name="equipment" required>
+            <option value="">Select equipment</option>
+            <option>Sullivan</option>
+            <option>Sullivan Avo Jet</option>
+            <option>Herbicide sprayer</option>
+            <option>Knapsack / spot sprayer</option>
+            <option>Fertigation injector</option>
+            <option>Fertiliser spreader</option>
+            <option>Scales</option>
+            <option>Cool room thermometer</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div class="field"><label>Method</label><input type="text" name="method" required placeholder="e.g. timed nozzle catch test, known-weight check"></div>
+        <div class="row2">
+          <div class="field"><label>Target output</label><input type="number" name="targetOutput" step="any" inputmode="decimal"></div>
+          <div class="field"><label>Measured output</label><input type="number" name="measuredOutput" step="any" inputmode="decimal"></div>
+        </div>
+        <div class="field"><label>Unit (optional)</label>
+          <select name="unit">
+            <option value="">Select unit</option>
+            <option>L/min</option>
+            <option>L/ha</option>
+            <option>kg/ha</option>
+            <option>kg</option>
+            <option>&deg;C</option>
+          </select>
+        </div>
+        <div class="field"><label>Result</label>
+          <select name="result" required>
+            <option value="">Select</option>
+            <option>Pass</option>
+            <option>Fail</option>
+          </select>
+        </div>
+        <div class="field"><label>Action taken (needed if it failed)</label><input type="text" name="actionTaken" placeholder="e.g. replaced worn nozzles, re-tested"></div>
+        <div class="field"><label>Next calibration due (optional)</label><input type="date" name="nextDue" data-nodefault="1"></div>
+        <div class="field"><label>Calibrated by</label><select name="calibratedBy" class="people" required></select></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Calibration</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Maintenance & Cleaning Form (FSQ5 17.04, 17.09, 18.10) -->
+    <div id="maintenance" class="form-view">
+      <div class="success" id="maintenanceSuccess">Maintenance or cleaning record saved.</div>
+      <form onsubmit="return saveForm(event, 'maintenance')">
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>Activity</label>
+          <select name="activity" required>
+            <option value="">Select</option>
+            <option>Preventive maintenance / service</option>
+            <option>Repair</option>
+            <option>Cleaning / sanitising</option>
+            <option>Deep clean</option>
+          </select>
+        </div>
+        <div class="field"><label>Equipment or area</label><input type="text" name="equipmentArea" required placeholder="e.g. harvester 2, chemical shed, bins"></div>
+        <div class="field"><label>What was done</label><textarea name="details" required></textarea></div>
+        <div class="field"><label>Cleaning chemicals or lubricants used (optional)</label><input type="text" name="chemicalsUsed"></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="toolsAccounted" value="Yes" required> All tools and parts accounted for</label></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="areaClean" value="Yes" required> Rubbish removed and area left clean</label></div>
+        <div class="field"><label>Done by</label><select name="doneBy" class="people" required></select></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Maintenance Record</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Corrective Action / Complaint Form (FSQ5 4.05-4.07) -->
+    <div id="car" class="form-view">
+      <div class="success" id="carSuccess">Corrective action record saved.</div>
+      <form onsubmit="return saveForm(event, 'car')">
+        <div class="field"><label>Date raised</label><input type="date" name="date" required></div>
+        <div class="field"><label>Found through</label>
+          <select name="source" required>
+            <option value="">Select</option>
+            <option>Internal audit</option>
+            <option>External audit</option>
+            <option>Customer complaint or feedback</option>
+            <option>Incident or near miss</option>
+            <option>Routine check</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div class="field"><label>Problem</label><textarea name="problem" required></textarea></div>
+        <div class="field"><label>Root cause</label><textarea name="rootCause" required></textarea></div>
+        <div class="field"><label>Has this happened before?</label>
+          <select name="occurredBefore" required>
+            <option value="">Select</option>
+            <option>No</option>
+            <option>Yes</option>
+          </select>
+        </div>
+        <div class="field"><label>Short-term fix (what was done now)</label><textarea name="shortFix" required></textarea></div>
+        <div class="field"><label>Long-term fix (to stop it happening again)</label><textarea name="longFix"></textarea></div>
+        <div class="field"><label>Responsible person</label><select name="responsible" class="people" required></select></div>
+        <div class="field"><label>Due date (optional)</label><input type="date" name="dueDate" data-nodefault="1"></div>
+        <div class="field"><label>Status</label>
+          <select name="status" required>
+            <option value="">Select</option>
+            <option>Open</option>
+            <option>Closed</option>
+          </select>
+        </div>
+        <div class="field"><label>Fixes completed and effective? (needed to close)</label>
+          <select name="effective">
+            <option value="">Not checked yet</option>
+            <option>Yes</option>
+            <option>No</option>
+          </select>
+        </div>
+        <div class="field"><label>Verified by (needed to close)</label><select name="verifiedBy" class="people" data-placeholder="Not verified yet"></select></div>
+        <div class="field"><label>Date verified (needed to close)</label><input type="date" name="verifiedDate" data-nodefault="1"></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Corrective Action</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Training Register (FSQ5 3.14, 11.16-11.17) -->
+    <div id="training" class="form-view">
+      <div class="success" id="trainingSuccess">Training record saved.</div>
+      <form onsubmit="return saveForm(event, 'training')">
+        <div class="field"><label>Date of training</label><input type="date" name="date" required></div>
+        <div class="field"><label>Trainee</label><input type="text" name="trainee" required list="peopleList" placeholder="Name"></div>
+        <div class="field"><label>Topic</label><input type="text" name="topic" required list="trainingTopics" placeholder="e.g. Food safety induction"></div>
+        <datalist id="trainingTopics">
+          <option value="Food safety and hygiene induction">
+          <option value="Biosecurity">
+          <option value="Allergen awareness">
+          <option value="Chemical handling (nationally recognised course)">
+          <option value="Harvest and bin hygiene">
+          <option value="Spray application and calibration">
+          <option value="Freshcare FSQ5 (management representative)">
+          <option value="Machinery operation">
+        </datalist>
+        <div class="field"><label>Trainer or training provider</label><input type="text" name="trainer" required></div>
+        <div class="field"><label>Expiry date (if the certificate expires)</label><input type="date" name="expiry" data-nodefault="1"></div>
+        <div class="field"><label>Certificate no. (optional)</label><input type="text" name="certificateNo"></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="competencyChecked" value="Yes"> Competency checked on the job</label></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Training Record</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Visitor Sign-in (FSQ5 20.01-20.03) -->
+    <div id="visitor" class="form-view">
+      <div class="success" id="visitorSuccess">Visitor signed in.</div>
+      <form onsubmit="return saveForm(event, 'visitor')">
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>Visitor name</label><input type="text" name="visitorName" required></div>
+        <div class="field"><label>Company (optional)</label><input type="text" name="company"></div>
+        <div class="field"><label>Purpose of visit</label><input type="text" name="purpose" required></div>
+        <div class="row2">
+          <div class="field"><label>Time in</label><input type="time" name="timeIn" required></div>
+          <div class="field"><label>Time out (optional)</label><input type="time" name="timeOut"></div>
+        </div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="healthDeclaration" value="Yes" required> Visitor confirms they are well, with no illness that could spread through handling produce</label></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="hygieneBriefed" value="Yes" required> Visitor given hygiene and biosecurity rules (handwashing, where they may go)</label></div>
+        <div class="field"><label>Host</label><select name="host" class="people" required></select></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Sign Visitor In</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
     </div>
@@ -924,40 +1108,179 @@
     <!-- Records View -->
     <div id="records" class="form-view">
       <h2 style="margin-bottom:12px;">Saved Records</h2>
+      <p id="syncSummary" class="note" style="margin-bottom:12px;"></p>
+      <button onclick="syncNow()">Sync now</button>
+      <button class="secondary" onclick="exportData()">Export all records (file)</button>
       <div id="recordsList" class="records-list">Loading...</div>
       <button class="secondary" onclick="showHome()" style="margin-top:16px;">Back to Forms</button>
       <button class="danger" onclick="clearAllData()" style="margin-top:8px;">Clear All Data on This Phone</button>
     </div>
   </div>
 
-  <footer>Kinagin Farm Forms • Data stored locally on this device</footer>
+  <footer>Kinagin Farm Forms &bull; Records are kept on this phone and sent to the Google Sheet when online</footer>
 
   <script>
-    // Set today's date on all date fields
-    document.querySelectorAll('input[type="date"]').forEach(input => {
-      if (!input.value) input.value = new Date().toISOString().split('T')[0];
+    // ---- Kinagin Farm Forms: Freshcare FSQ5 update (Dec 2026) ----
+    const FORM_VERSION = 'FSQ5-2026.12';
+    const BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
+    const STORE_KEY = 'kinaginRecords';
+    const FUEL_MAX_LITRES = 1500;
+    const PEOPLE = ['Anthony Abednico', 'Asinate Koyamaibole', 'Bill Atyson', 'Bride Bill', 'Chris Coetzee', 'Fabian Young', 'James Ruben', 'Jason Halo', 'Jeffrey Zhou', 'Jialiang Ge', 'Joanna J', 'John S', 'Jolly L', 'Julian Walsae', 'Ken Liang', 'Lingda Wei', 'Maurice Joel', 'Michael Willie', 'Philimon Bakon', 'Sheng Wei', 'Steven Si', 'Wayne Taylor', 'Yiling Liu', 'Yuxiu Tang'];
+    const TYPE_LABELS = {
+      spray: 'Spray', insect: 'Insect report', irrigation: 'Irrigation', fertigation: 'Fertiliser',
+      harvest: 'Harvest', fuel: 'Fuel', chemical: 'Chemical stock', calibration: 'Calibration',
+      maintenance: 'Maintenance / cleaning', car: 'Corrective action', training: 'Training', visitor: 'Visitor'
+    };
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+
+    // Local (phone) date, not UTC. toISOString() gave yesterday's date before 10 am in Queensland.
+    function localDateString(d) {
+      d = d || new Date();
+      return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    }
+
+    function localDateTimeString(d) {
+      d = d || new Date();
+      return localDateString(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    }
+
+    function parseYmd(text) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(text || '').trim());
+      if (!m) return null;
+      return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    }
+
+    function addDays(ymd, days) {
+      const t = parseYmd(ymd);
+      if (t === null || isNaN(Number(days))) return '';
+      const d = new Date(t + Number(days) * 86400000);
+      return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+    }
+
+    function niceDate(ymd) {
+      const t = parseYmd(ymd);
+      if (t === null) return ymd || '';
+      const d = new Date(t);
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return d.getUTCDate() + ' ' + months[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+    }
+
+    function esc(value) {
+      return String(value === undefined || value === null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function setDefaultDates(scope) {
+      (scope || document).querySelectorAll('input[type="date"]').forEach(function (input) {
+        if (!input.value && !input.dataset.nodefault) input.value = localDateString();
+      });
+    }
+
+    function fillPeople() {
+      document.querySelectorAll('select.people').forEach(function (select) {
+        if (select.dataset.filled) return;
+        select.dataset.filled = '1';
+        const placeholder = select.dataset.placeholder || 'Select name';
+        select.innerHTML = '<option value="">' + esc(placeholder) + '</option>' +
+          PEOPLE.map(function (name) { return '<option>' + esc(name) + '</option>'; }).join('');
+      });
+      if (!document.getElementById('peopleList')) {
+        const list = document.createElement('datalist');
+        list.id = 'peopleList';
+        list.innerHTML = PEOPLE.map(function (name) { return '<option value="' + esc(name) + '">'; }).join('');
+        document.body.appendChild(list);
+      }
+      restoreCompletedBy(document);
+    }
+
+    function restoreCompletedBy(scope) {
+      const last = localStorage.getItem('kinaginLastCompletedBy') || '';
+      if (!last) return;
+      (scope || document).querySelectorAll('select.completed-by').forEach(function (select) {
+        if (!select.value && PEOPLE.indexOf(last) !== -1) select.value = last;
+      });
+    }
+
+    // When the operator / applicator is picked, fill "Record completed by" if it is still empty.
+    document.addEventListener('change', function (event) {
+      const target = event.target;
+      if (!target || !target.matches || !target.matches('select.people:not(.completed-by)')) return;
+      const form = target.closest('form');
+      const completed = form ? form.querySelector('select.completed-by') : null;
+      if (completed && !completed.value && target.value) completed.value = target.value;
     });
 
+    function setRequired(el, on) {
+      if (!el) return;
+      if (on) el.setAttribute('required', 'required');
+      else el.removeAttribute('required');
+    }
+
+    function fieldLabel(el) {
+      const field = el.closest('.field');
+      const label = field ? field.querySelector('label') : null;
+      return label ? label.textContent.trim().replace(/\s+/g, ' ') : (el.name || 'a required field');
+    }
+
+    function isHidden(el, stop) {
+      let node = el;
+      while (node && node !== stop) {
+        if (node.style && node.style.display === 'none') return true;
+        node = node.parentElement;
+      }
+      return false;
+    }
+
+    // Backstop for phones that skip the browser's own required-field check.
+    function validateRequired(form) {
+      const fields = Array.from(form.querySelectorAll('[required]'));
+      for (let i = 0; i < fields.length; i++) {
+        const el = fields[i];
+        if (isHidden(el, form)) continue;
+        const empty = el.type === 'checkbox' ? !el.checked : !String(el.value || '').trim();
+        if (empty) {
+          alert('Please fill in: ' + fieldLabel(el));
+          try { el.focus(); } catch (e) {}
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function hideAllViews() {
+      document.querySelectorAll('.form-view').forEach(function (el) { el.classList.remove('active'); });
+      document.getElementById('home').style.display = 'none';
+      document.getElementById('backBtn').style.display = 'block';
+    }
+
     function showHome() {
-      document.querySelectorAll('.form-view').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.form-view').forEach(function (el) { el.classList.remove('active'); });
       document.getElementById('home').style.display = 'grid';
       document.getElementById('backBtn').style.display = 'none';
+      refreshSyncBanner();
     }
 
     function openForm(id) {
-      document.getElementById('home').style.display = 'none';
-      document.querySelectorAll('.form-view').forEach(el => el.classList.remove('active'));
-      document.getElementById(id).classList.add('active');
-      document.getElementById('backBtn').style.display = 'block';
-      document.querySelectorAll('.success').forEach(el => el.style.display = 'none');
-      if (id === 'fuel') setupFuelSignature();
+      hideAllViews();
+      const view = document.getElementById(id);
+      view.classList.add('active');
+      document.querySelectorAll('.success').forEach(function (el) { el.style.display = 'none'; });
+      setDefaultDates(view);
+      restoreCompletedBy(view);
+      if (id === 'fuel') { setupFuelSignature(); fuelSourceChanged(); }
+      if (id === 'spray') updateSprayEhd();
+      if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
+      if (id === 'fertigation') fertMethodChanged();
+      if (id === 'chemical') chemMovementChanged();
     }
 
     function previewPhoto(input, previewId) {
       const preview = document.getElementById(previewId);
       if (input.files && input.files[0]) {
         const reader = new FileReader();
-        reader.onload = e => {
+        reader.onload = function (e) {
           preview.src = e.target.result;
           preview.style.display = 'block';
         };
@@ -1028,46 +1351,100 @@
       document.querySelectorAll('#' + containerId + ' input').forEach(function (input) { input.checked = false; });
     }
 
+    // ---- Spray form (FSQ5 11.09, 11.10, 11.13) ----
+    const RATE_UNITS = ['mL/100 L', 'L/100 L', 'g/100 L', 'kg/100 L', 'mL/ha', 'L/ha', 'g/ha', 'kg/ha'];
+    const DISEASE_OPTIONS = [
+      'Husk spot', 'Anthracnose', 'Phytophthora root rot', 'Blossom blight (Botrytis)', 'Raceme blight',
+      'Husk rot', 'Cercospora spot', 'Pepper spot', 'Stem end rot', 'Scab', 'Other'
+    ];
+
     function addSprayProduct() {
       const row = document.createElement('div');
       row.className = 'repeat-row spray-product';
-      row.innerHTML = '<input type="text" placeholder="Product name" class="p-name">' +
-        '<input type="text" placeholder="Batch number" class="p-batch">' +
-        '<input type="text" placeholder="Rate" class="p-rate">' +
-        '<input type="text" placeholder="Withholding period (days)" class="p-whp">' +
+      row.innerHTML = '<input type="text" placeholder="Product name (from the label)" class="p-name">' +
+        '<input type="text" placeholder="APVMA registration or permit no. (optional)" class="p-apvma">' +
+        '<input type="text" placeholder="Batch number (on the drum)" class="p-batch">' +
+        '<div class="row2"><input type="number" min="0" step="any" inputmode="decimal" placeholder="Rate" class="p-rate">' +
+        '<select class="p-unit"><option value="">Rate unit</option>' + RATE_UNITS.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></div>' +
+        '<input type="number" min="0" step="1" inputmode="numeric" placeholder="Withholding period, days (0 if none)" class="p-whp" oninput="updateSprayEhd()">' +
         '<div class="product-targets"></div>' +
-        '<button type="button" class="mini" onclick="this.parentElement.remove()">Remove</button>';
+        '<input type="text" placeholder="Other target (optional)" class="p-target-other">' +
+        '<button type="button" class="mini" onclick="this.parentElement.remove(); updateSprayEhd();">Remove</button>';
       document.getElementById('sprayProducts').appendChild(row);
       fillProductTargets(row);
+    }
+
+    function checkboxList(title, values) {
+      return '<div class="group">' + title + '</div>' + values.map(function (name) {
+        return '<label><input type="checkbox" class="target-check" value="' + esc(name) + '"> ' + esc(name) + '</label>';
+      }).join('');
     }
 
     function fillProductTargets(row) {
       const box = row.querySelector('.product-targets');
       const type = document.getElementById('sprayType') ? document.getElementById('sprayType').value : '';
-      if (type === 'Insecticide') {
-        box.innerHTML = '<div class="group">Insects for this product</div>' + INSECT_OPTIONS.map(function (name) {
-          return '<label><input type="checkbox" class="target-check" value="' + name + '"> ' + name + '</label>';
-        }).join('');
-      } else if (type === 'Herbicide') {
-        box.innerHTML = '<div class="group">Target</div>' +
-          '<label><input type="checkbox" class="target-check" value="Weeds"> Weeds</label>' +
-          '<label><input type="checkbox" class="target-check" value="Grass"> Grass</label>';
-      } else {
-        box.innerHTML = '<p class="note">Choose Insecticide or Herbicide first.</p>';
-      }
+      if (type === 'Insecticide') box.innerHTML = checkboxList('Insects for this product', INSECT_OPTIONS);
+      else if (type === 'Fungicide') box.innerHTML = checkboxList('Diseases for this product', DISEASE_OPTIONS);
+      else if (type === 'Herbicide') box.innerHTML = checkboxList('Target', ['Weeds', 'Grass']);
+      else if (type === 'Other') box.innerHTML = '<p class="note">Write the target or purpose in "Other target".</p>';
+      else box.innerHTML = '<p class="note">Choose the spray type first.</p>';
     }
 
     function sprayTypeChanged() {
       document.querySelectorAll('.spray-product').forEach(fillProductTargets);
     }
 
-    function addSprayPest() {
-      const row = document.createElement('div');
-      row.className = 'repeat-row spray-pest';
-      row.innerHTML = '<input type="text" placeholder="Target pest or disease" class="pest-name">' +
-        '<button type="button" class="mini" onclick="this.parentElement.remove()">Remove</button>';
-      const host = document.getElementById('sprayPests');
-      if (host) host.appendChild(row);
+    function sprayDriftChanged() {
+      const form = document.querySelector('#spray form');
+      const on = form.elements['driftIncident'].checked;
+      document.getElementById('driftDetailsBox').style.display = on ? 'block' : 'none';
+      setRequired(document.getElementById('driftDetails'), on);
+    }
+
+    function collectSprayProducts() {
+      return Array.from(document.querySelectorAll('.spray-product')).map(function (row) {
+        const targets = Array.from(row.querySelectorAll('.target-check:checked')).map(function (input) { return input.value; });
+        const other = row.querySelector('.p-target-other').value.trim();
+        if (other) targets.push(other);
+        const rateAmount = row.querySelector('.p-rate').value.trim();
+        const rateUnit = row.querySelector('.p-unit').value;
+        return {
+          product: row.querySelector('.p-name').value.trim(),
+          apvma: row.querySelector('.p-apvma').value.trim(),
+          batch: row.querySelector('.p-batch').value.trim(),
+          rateAmount: rateAmount,
+          rateUnit: rateUnit,
+          rate: rateAmount ? (rateAmount + ' ' + rateUnit).trim() : '',
+          whp: row.querySelector('.p-whp').value.trim(),
+          targets: targets
+        };
+      }).filter(function (item) {
+        return item.product || item.batch || item.rateAmount || item.whp || item.apvma || item.targets.length;
+      });
+    }
+
+    // Earliest harvest date = application date + longest withholding period
+    function computeEhd(date, products) {
+      const whps = products.map(function (p) { return p.whp; }).filter(function (w) { return w !== '' && !isNaN(Number(w)); }).map(Number);
+      if (!date || !whps.length) return { ehd: '', maxWhp: '' };
+      const maxWhp = Math.max.apply(null, whps);
+      return { ehd: addDays(date, maxWhp), maxWhp: maxWhp };
+    }
+
+    function updateSprayEhd() {
+      const form = document.querySelector('#spray form');
+      if (!form) return;
+      const products = collectSprayProducts();
+      const result = computeEhd(form.elements['date'].value, products);
+      document.getElementById('sprayEhd').value = result.ehd;
+      document.getElementById('sprayEhdView').value = result.ehd ? niceDate(result.ehd) : '';
+      const note = document.getElementById('sprayEhdNote');
+      if (result.ehd) {
+        const longest = products.filter(function (p) { return p.whp !== '' && Number(p.whp) === result.maxWhp; }).map(function (p) { return p.product || 'product'; });
+        note.textContent = result.maxWhp === 0 ? 'No withholding period on the label.' : 'Longest WHP: ' + result.maxWhp + ' days (' + longest.join(', ') + '). Do not harvest these blocks before this date.';
+      } else {
+        note.textContent = '';
+      }
     }
 
     const INSECT_OPTIONS = [
@@ -1123,6 +1500,11 @@
       document.getElementById('insectRows').appendChild(row);
     }
 
+    function exoticChanged() {
+      const form = document.querySelector('#insect form');
+      document.getElementById('exoticBox').style.display = form.elements['exoticSuspected'].checked ? 'block' : 'none';
+    }
+
     const MAC_VARIETIES = ['MCT1', 'Dado', 'P', 'G', 'A16', 'A203', 'A38', '842', '344', '741'];
     const AVO_VARIETIES = ['Hass', 'Shepard'];
 
@@ -1140,6 +1522,128 @@
       row.innerHTML = '<input type="text" class="bin-no" placeholder="Bin number or serial">' +
         '<button type="button" class="mini" onclick="this.parentElement.remove()">Remove</button>';
       document.getElementById('harvestBins').appendChild(row);
+    }
+
+    // ---- Harvest form: lot ID and withholding period check (FSQ5 11.13, 27.01) ----
+    function blockKey(name) {
+      return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function makeLotId(block, date) {
+      if (!block || !date) return '';
+      const key = blockKey(block).toUpperCase();
+      const day = date.replace(/-/g, '');
+      const same = loadRecords().filter(function (r) { return r.type === 'harvest' && blockKey(r.block) === blockKey(block) && r.date === date; }).length;
+      return 'KIN-' + key + '-' + day + '-' + pad2(same + 1);
+    }
+
+    function remoteSprayCache() {
+      try {
+        const cache = JSON.parse(localStorage.getItem('kinaginRemoteSprays') || 'null');
+        return cache && Array.isArray(cache.rows) ? cache : { fetchedAt: 0, rows: [] };
+      } catch (e) {
+        return { fetchedAt: 0, rows: [] };
+      }
+    }
+
+    // Spray rows from the Google Sheet, so a spray entered on another phone is also checked
+    function fetchRemoteSprays(force) {
+      const url = getSyncUrl();
+      const cache = remoteSprayCache();
+      if (!url || (typeof navigator !== 'undefined' && navigator.onLine === false)) return Promise.resolve(cache);
+      if (!force && Date.now() - cache.fetchedAt < 30 * 60 * 1000) return Promise.resolve(cache);
+      const params = { type: 'spray' };
+      const token = getSyncToken();
+      if (token) params.token = token;
+      return jsonp(url, params, 15000).then(function (data) {
+        if (!data || data.status !== 'ok' || !Array.isArray(data.rows)) return cache;
+        const rows = data.rows.map(function (row) {
+          return {
+            date: String(row['Date'] || '').slice(0, 10),
+            block: String(row['Block'] || ''),
+            product: String(row['Product'] || row['Products'] || ''),
+            whp: String(row['Withholding Periods'] || ''),
+            whpEhd: String(row['WHP/EHD'] || ''),
+            ehd: String(row['Earliest Harvest Date'] || '').slice(0, 10)
+          };
+        });
+        const fresh = { fetchedAt: Date.now(), rows: rows };
+        try { localStorage.setItem('kinaginRemoteSprays', JSON.stringify(fresh)); } catch (e) {}
+        return fresh;
+      }).catch(function () { return cache; });
+    }
+
+    function sprayEhdFor(spray) {
+      if (spray.ehd && parseYmd(spray.ehd) !== null) return spray.ehd;
+      const fromCol = /EHD\s*(\d{4}-\d{2}-\d{2})/i.exec(spray.whpEhd || '');
+      if (fromCol) return fromCol[1];
+      const nums = String(spray.whp || '').split(/[;,]/).map(function (s) { return s.trim(); }).filter(function (s) { return /^\d+(\.\d+)?$/.test(s); }).map(Number);
+      const colNums = /WHP\s*(\d+)/i.exec(spray.whpEhd || '');
+      if (colNums) nums.push(Number(colNums[1]));
+      if (!nums.length || !spray.date) return '';
+      return addDays(spray.date, Math.max.apply(null, nums));
+    }
+
+    // Returns { status: 'ok' | 'caution' | 'stop' | 'none', items: [...] }
+    function whpCheck(block, harvestDate, localSprays, remoteRows) {
+      if (!block || !harvestDate) return { status: 'none', items: [] };
+      const key = blockKey(block);
+      const harvestT = parseYmd(harvestDate);
+      const seen = {};
+      const all = (localSprays || []).concat(remoteRows || []);
+      const items = [];
+      all.forEach(function (spray) {
+        const blocks = String(spray.block || '').split(',').map(blockKey);
+        if (blocks.indexOf(key) === -1) return;
+        const sprayT = parseYmd(spray.date);
+        if (sprayT === null || sprayT > harvestT) return;
+        const sig = spray.date + '|' + spray.product;
+        if (seen[sig]) return;
+        seen[sig] = true;
+        const ehd = sprayEhdFor(spray);
+        if (!ehd) {
+          if (harvestT - sprayT <= 60 * 86400000) items.push({ level: 'caution', text: 'Sprayed ' + niceDate(spray.date) + ' with ' + (spray.product || 'unknown product') + ' – no withholding period recorded. Check the label.' });
+          return;
+        }
+        if (parseYmd(ehd) > harvestT) items.push({ level: 'stop', text: (spray.product || 'Spray') + ' applied ' + niceDate(spray.date) + ' – do not harvest before ' + niceDate(ehd) + '.' });
+      });
+      const status = items.some(function (i) { return i.level === 'stop'; }) ? 'stop' : items.length ? 'caution' : 'ok';
+      return { status: status, items: items };
+    }
+
+    function currentWhpCheck() {
+      const form = document.querySelector('#harvest form');
+      const locals = loadRecords().filter(function (r) { return r.type === 'spray'; }).map(function (r) {
+        return { date: r.date, block: r.block, product: r.product, whp: r.whp, ehd: r.ehd };
+      });
+      return whpCheck(form.elements['block'].value, form.elements['date'].value, locals, remoteSprayCache().rows);
+    }
+
+    function harvestRefresh() {
+      const form = document.querySelector('#harvest form');
+      if (!form) return;
+      const lot = document.getElementById('harvestLot');
+      if (!lot.dataset.manual || !lot.value) {
+        lot.value = makeLotId(form.elements['block'].value, form.elements['date'].value);
+        delete lot.dataset.manual;
+      }
+      const result = currentWhpCheck();
+      const box = document.getElementById('harvestWhpBox');
+      const override = document.getElementById('whpOverrideBox');
+      box.className = 'whp-box';
+      if (result.status === 'none') {
+        box.textContent = 'Pick a block and date to check withholding periods.';
+      } else if (result.status === 'ok') {
+        box.classList.add('ok');
+        const cache = remoteSprayCache();
+        box.textContent = 'No active withholding period found for this block.' + (cache.fetchedAt ? '' : ' (Only sprays saved on this phone were checked.)');
+      } else {
+        box.classList.add(result.status);
+        box.innerHTML = (result.status === 'stop' ? '<strong>Inside a withholding period.</strong><br>' : '<strong>Check before picking.</strong><br>') +
+          result.items.map(function (i) { return esc(i.text); }).join('<br>');
+      }
+      override.style.display = result.status === 'stop' ? 'block' : 'none';
+      return result;
     }
 
     function compressImage(file) {
@@ -1171,202 +1675,521 @@
       });
     }
 
-    function saveForm(event, type) {
-      event.preventDefault();
-      const form = event.target;
-      if (type === 'fuel') {
-        if (form.equipment.value === 'Other' && !form.notes.value.trim()) {
-          alert('Notes are required when vehicle is Other.');
-          form.notes.focus();
-          return;
-        }
-        if (!fuelSignatureHasInk()) {
-          alert('Please sign before saving.');
-          return;
+    // ---- Saving ----
+    function loadRecords() {
+      try {
+        const records = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+        return Array.isArray(records) ? records : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    // Saves the list. If the phone is full, photos of records already in the sheet are dropped first.
+    function saveRecords(records) {
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify(records));
+        return true;
+      } catch (e) {
+        records.forEach(function (r) {
+          if (r.syncStatus === 'synced') {
+            if (r.photo) { delete r.photo; r.photoRemoved = 'Yes'; }
+            if (r.signature) { delete r.signature; r.signatureRemoved = 'Yes'; }
+          }
+        });
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify(records));
+          return true;
+        } catch (e2) {
+          return false;
         }
       }
+    }
+
+    function updateRecord(id, changes) {
+      const records = loadRecords();
+      const rec = records.find(function (r) { return String(r.id) === String(id); });
+      if (!rec) return null;
+      Object.keys(changes).forEach(function (k) { rec[k] = changes[k]; });
+      saveRecords(records);
+      return rec;
+    }
+
+    function nextRecordId() {
+      let id = Date.now();
+      const last = Number(localStorage.getItem('kinaginLastId') || 0);
+      if (id <= last) id = last + 1;
+      localStorage.setItem('kinaginLastId', String(id));
+      return id;
+    }
+
+    function baseRecord(type, form) {
+      const now = new Date();
+      const id = nextRecordId();
+      const record = {
+        type: type,
+        timestamp: now.toISOString(),
+        id: id,
+        recordId: 'KF-' + type.toUpperCase() + '-' + id,
+        business: BUSINESS_NAME,
+        formVersion: FORM_VERSION,
+        savedOnPhone: localDateTimeString(now)
+      };
+      const formData = new FormData(form);
+      for (const pair of formData.entries()) {
+        if (pair[0] !== 'photo' && typeof pair[1] === 'string') record[pair[0]] = pair[1];
+      }
+      form.querySelectorAll('input[type="checkbox"][name]').forEach(function (box) {
+        record[box.name] = box.checked ? 'Yes' : 'No';
+      });
+      return record;
+    }
+
+    function lastBowserClosing(fuelType) {
+      const fuel = loadRecords().filter(function (r) {
+        return r.type === 'fuel' && (r.fillSource === 'Farm bowser' || (!r.fillSource && r.closingTotal !== undefined && r.closingTotal !== '')) &&
+          (!fuelType || !r.fuelType || r.fuelType === fuelType) && r.closingTotal !== '' && !isNaN(parseFloat(r.closingTotal));
+      });
+      if (!fuel.length) return null;
+      return parseFloat(fuel[fuel.length - 1].closingTotal);
+    }
+
+    // Returns an error message (string) or '' when the type-specific checks pass.
+    // Questions that need a yes/no use confirm().
+    function checkForm(type, form) {
       if (type === 'spray') {
-        if (!selectedBlocks('sprayBlocks').length) {
-          alert('Select at least one block.');
-          return;
+        if (!selectedBlocks('sprayBlocks').length) return 'Select at least one block.';
+        if (!document.getElementById('sprayCrop').value) return 'Select macadamia blocks or avocado blocks, not a mix.';
+        if (form.elements['finishTime'].value && form.elements['startTime'].value && form.elements['finishTime'].value <= form.elements['startTime'].value) return 'Finish time must be after the start time.';
+        const products = collectSprayProducts();
+        if (!products.length) return 'Add at least one product.';
+        for (let i = 0; i < products.length; i++) {
+          const p = products[i];
+          const name = p.product || 'Product ' + (i + 1);
+          if (!p.product) return 'Each product needs a name.';
+          if (!p.batch) return name + ': enter the batch number from the drum.';
+          if (!p.rateAmount || isNaN(Number(p.rateAmount))) return name + ': enter the rate.';
+          if (!p.rateUnit) return name + ': choose the rate unit.';
+          if (p.whp === '' || isNaN(Number(p.whp)) || Number(p.whp) < 0) return name + ': enter the withholding period in days (0 if the label has none).';
+          if (!p.targets.length) return name + ': tick at least one target or write one in.';
         }
-        if (!document.getElementById('sprayCrop').value) {
-          alert('Select macadamia blocks or avocado blocks, not a mix.');
-          return;
-        }
-        if (!document.getElementById('sprayType').value) {
-          alert('Choose Insecticide or Herbicide.');
-          return;
-        }
-        const products = Array.from(document.querySelectorAll('.spray-product')).map(function (row) {
-          return {
-            product: row.querySelector('.p-name').value.trim(),
-            batch: row.querySelector('.p-batch').value.trim(),
-            rate: row.querySelector('.p-rate').value.trim(),
-            whp: row.querySelector('.p-whp').value.trim(),
-            targets: Array.from(row.querySelectorAll('.target-check:checked')).map(function (input) { return input.value; })
-          };
-        }).filter(function (item) { return item.product || item.batch || item.rate || item.whp || item.targets.length; });
-        if (!products.length || products.some(function (item) { return !item.product || !item.rate || !item.targets.length; })) {
-          alert('Each product needs a name, a rate, and at least one target.');
-          return;
-        }
+        if (Number(form.elements['totalVolume'].value) <= 0) return 'Enter the total spray volume in litres.';
+        if (form.elements['windSpeed'].value === 'Over 20' && !confirm('Most labels do not allow spraying in winds over 20 km/h. Save anyway?')) return 'cancel';
       }
-      if (type === 'irrigation' && !selectedBlocks('irrigationBlocks').length) {
-        alert('Select at least one block.');
-        return;
-      }
+      if (type === 'irrigation' && !selectedBlocks('irrigationBlocks').length) return 'Select at least one block.';
       if (type === 'insect') {
         const found = Array.from(document.querySelectorAll('.insect-row')).map(function (row) {
-          return {
-            name: row.querySelector('.insect-name').value,
-            count: row.querySelector('.insect-count').value.trim()
-          };
+          return { name: row.querySelector('.insect-name').value, count: row.querySelector('.insect-count').value.trim() };
         }).filter(function (item) { return item.name || item.count !== ''; });
-        if (!found.length || found.some(function (item) { return !item.name || item.count === ''; })) {
-          alert('Each insect needs a name and a count.');
-          return;
-        }
+        if (!found.length || found.some(function (item) { return !item.name || item.count === ''; })) return 'Each insect needs a name and a count.';
         const photoInput = form.querySelector('input[type="file"]');
-        if (!photoInput || !photoInput.files[0]) {
-          alert('A photo of the trap is required.');
-          return;
-        }
+        if (!photoInput || !photoInput.files || !photoInput.files[0]) return 'A photo of the trap is required.';
       }
       if (type === 'harvest') {
         const bins = Array.from(document.querySelectorAll('.bin-no')).map(function (input) { return input.value.trim(); }).filter(Boolean);
-        if (!bins.length) {
-          alert('Enter at least one bin number.');
-          return;
+        if (!bins.length) return 'Enter at least one bin number.';
+        const result = harvestRefresh();
+        if (result.status === 'stop') {
+          if (!document.getElementById('whpOverride').checked || !document.getElementById('whpOverrideReason').value.trim()) {
+            return 'This block is inside a withholding period. Do not harvest. If the label allows it, a supervisor must tick the override and give a reason.';
+          }
         }
-      }
-      const formData = new FormData(form);
-      const record = { type, timestamp: new Date().toISOString(), id: Date.now() };
-      
-      for (let [key, value] of formData.entries()) {
-        if (key !== 'photo') record[key] = value;
+        if (result.status === 'caution' && !confirm('A recent spray on this block has no withholding period recorded. Have you checked the label? Tap OK to save.')) return 'cancel';
       }
       if (type === 'fuel') {
-        record.signature = document.getElementById('fuelSignature').toDataURL('image/jpeg', 0.6);
+        if (form.elements['equipment'].value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
+        const litres = parseFloat(form.elements['litres'].value);
+        if (isNaN(litres) || litres <= 0) return 'Enter the litres filled.';
+        if (litres > FUEL_MAX_LITRES) return 'Litres (' + litres + ') is more than ' + FUEL_MAX_LITRES + ' L. Check the number – a meter reading may have gone in the Litres box.';
+        if (form.elements['fillSource'].value === 'Farm bowser') {
+          const opening = parseFloat(form.elements['openingTotal'].value);
+          const closing = parseFloat(form.elements['closingTotal'].value);
+          if (isNaN(opening) || isNaN(closing)) return 'Enter the bowser opening and closing readings.';
+          if (closing < opening) return 'The closing reading must be the same as or more than the opening reading.';
+          if (closing === opening) return 'The bowser meter did not move (opening = closing). If the fuel did not come from the bowser, change "Filled from".';
+          const diff = Math.round((closing - opening) * 10) / 10;
+          if (diff > FUEL_MAX_LITRES) return 'Closing minus opening is ' + diff + ' L, more than ' + FUEL_MAX_LITRES + ' L. Check both meter readings.';
+          if (Math.abs(diff - litres) > 0.5 && !confirm('Litres (' + litres + ') does not match closing minus opening (' + diff + '). Save anyway?')) return 'cancel';
+          const last = lastBowserClosing(form.elements['fuelType'].value);
+          if (last !== null && Math.abs(opening - last) > 0.5) {
+            const gap = Math.round((opening - last) * 10) / 10;
+            if (!confirm('The last bowser closing reading saved on this phone was ' + last + '. This opening reading is ' + opening + ' (gap ' + gap + ' L). Save anyway?')) return 'cancel';
+            form.dataset.meterGap = String(gap);
+          }
+        }
+        if (!fuelSignatureHasInk()) return 'Please sign before saving.';
       }
+      if (type === 'fertigation') {
+        if (Number(form.elements['rateAmount'].value) <= 0) return 'Enter the rate.';
+      }
+      if (type === 'chemical') {
+        if (form.elements['movement'].value.indexOf('Received') === 0 && !form.elements['supplier'].value.trim()) return 'Enter the supplier for chemicals received.';
+        if (form.elements['movement'].value.indexOf('Disposed') === 0 && !form.elements['disposalMethod'].value) return 'Choose how the chemical or drum was disposed of.';
+      }
+      if (type === 'calibration') {
+        if (form.elements['result'].value === 'Fail' && !form.elements['actionTaken'].value.trim()) return 'Say what was done about the failed calibration.';
+      }
+      if (type === 'car') {
+        if (form.elements['status'].value === 'Closed') {
+          if (!form.elements['longFix'].value.trim()) return 'A corrective action can only be closed with a long-term fix.';
+          if (form.elements['effective'].value !== 'Yes') return 'A corrective action can only be closed once the fix has been checked and is effective.';
+          if (!form.elements['verifiedBy'].value || !form.elements['verifiedDate'].value) return 'Enter who verified the fix and when.';
+        }
+      }
+      if (type === 'visitor') {
+        if (form.elements['timeOut'].value && form.elements['timeIn'].value && form.elements['timeOut'].value < form.elements['timeIn'].value) return 'Time out is before time in.';
+      }
+      return '';
+    }
+
+    function addTypeFields(type, form, record) {
       if (type === 'spray') {
-        const products = Array.from(document.querySelectorAll('.spray-product')).map(function (row) {
-          return {
-            product: row.querySelector('.p-name').value.trim(),
-            batch: row.querySelector('.p-batch').value.trim(),
-            rate: row.querySelector('.p-rate').value.trim(),
-            whp: row.querySelector('.p-whp').value.trim(),
-            targets: Array.from(row.querySelectorAll('.target-check:checked')).map(function (input) { return input.value; })
-          };
-        }).filter(function (item) { return item.product; });
+        const products = collectSprayProducts();
+        const ehd = computeEhd(record.date, products);
         record.block = selectedBlocks('sprayBlocks').join(', ');
         record.crop = document.getElementById('sprayCrop').value;
         record.products = products;
-        record.product = products.map(function (item) { return item.product; }).join('; ');
-        record.batch = products.map(function (item) { return item.batch; }).join('; ');
-        record.rate = products.map(function (item) { return item.rate; }).join('; ');
-        record.whp = products.map(function (item) { return item.whp; }).join('; ');
-        record.target = products.map(function (item) { return item.product + ': ' + item.targets.join(', '); }).join('; ');
+        record.product = products.map(function (p) { return p.product; }).join('; ');
+        record.apvma = products.map(function (p) { return p.apvma; }).join('; ');
+        record.batch = products.map(function (p) { return p.batch; }).join('; ');
+        record.rate = products.map(function (p) { return p.rate; }).join('; ');
+        record.whp = products.map(function (p) { return p.whp; }).join('; ');
+        record.maxWhp = ehd.maxWhp;
+        record.ehd = ehd.ehd;
+        record.target = products.map(function (p) { return p.product + ': ' + p.targets.join(', '); }).join('; ');
+        record.quantity = record.totalVolume ? record.totalVolume + ' L' : '';
+        record.wind = (record.windSpeed === 'Over 20' ? 'Over 20 km/h' : record.windSpeed + ' km/h') + ' ' + record.windDirection;
+        if (record.driftIncident !== 'Yes') record.driftDetails = '';
       }
-      if (type === 'irrigation') {
-        record.block = selectedBlocks('irrigationBlocks').join(', ');
-      }
+      if (type === 'irrigation') record.block = selectedBlocks('irrigationBlocks').join(', ');
       if (type === 'insect') {
         const found = Array.from(document.querySelectorAll('.insect-row')).map(function (row) {
-          return {
-            name: row.querySelector('.insect-name').value,
-            count: row.querySelector('.insect-count').value.trim()
-          };
+          return { name: row.querySelector('.insect-name').value, count: row.querySelector('.insect-count').value.trim() };
         }).filter(function (item) { return item.name; });
         record.insects = found;
         record.pest = found.map(function (item) { return item.name + ' x ' + item.count; }).join('; ');
         record.count = found.map(function (item) { return item.count; }).join('; ');
+      }
+      if (type === 'fertigation') {
+        record.rate = (record.rateAmount + ' ' + record.rateUnit).trim();
+        if (record.windSpeed || record.windDirection) record.wind = (record.windSpeed === 'Over 20' ? 'Over 20 km/h' : record.windSpeed + ' km/h') + ' ' + record.windDirection;
       }
       if (type === 'harvest') {
         const bins = Array.from(document.querySelectorAll('.bin-no')).map(function (input) { return input.value.trim(); }).filter(Boolean);
         record.bins = bins;
         record.binNumbers = bins.join('; ');
         record.quantity = String(bins.length);
+        const result = currentWhpCheck();
+        if (result.status === 'stop') record.whpCheck = 'Inside WHP – overridden: ' + record.whpOverrideReason + ' (' + result.items.map(function (i) { return i.text; }).join(' ') + ')';
+        else if (result.status === 'caution') record.whpCheck = 'Caution – checked label: ' + result.items.map(function (i) { return i.text; }).join(' ');
+        else record.whpCheck = 'Clear';
+        if (record.whpOverride !== 'Yes') delete record.whpOverrideReason;
       }
+      if (type === 'fuel') {
+        if (record.fillSource !== 'Farm bowser') { record.openingTotal = ''; record.closingTotal = ''; }
+        record.hours = [record.odometer ? record.odometer + ' km' : '', record.engineHours ? record.engineHours + ' h' : ''].filter(Boolean).join(' / ');
+        record.meterGap = form.dataset.meterGap || '';
+        delete form.dataset.meterGap;
+        record.signature = document.getElementById('fuelSignature').toDataURL('image/jpeg', 0.6);
+      }
+      if (type === 'calibration') {
+        const t = parseFloat(record.targetOutput);
+        const m = parseFloat(record.measuredOutput);
+        record.variancePct = (!isNaN(t) && !isNaN(m) && t !== 0) ? (Math.round(((m - t) / t) * 1000) / 10).toFixed(1) : '';
+      }
+    }
+
+    function saveForm(event, type) {
+      if (event && event.preventDefault) event.preventDefault();
+      const form = event.target;
+      if (!validateRequired(form)) return false;
+      const problem = checkForm(type, form);
+      if (problem) {
+        if (problem !== 'cancel') alert(problem);
+        return false;
+      }
+      const record = baseRecord(type, form);
+      addTypeFields(type, form, record);
+      if (record.completedBy) localStorage.setItem('kinaginLastCompletedBy', record.completedBy);
 
       function finishSave() {
-        storeRecord(record);
+        if (!storeRecord(record)) return;
+        if (type === 'insect' && record.exoticSuspected === 'Yes' && record.hotlineReported !== 'Yes') {
+          alert('Saved. Please call the Exotic Plant Pest Hotline on 1800 084 881 about the suspected exotic pest.');
+        }
         showSuccess(type, form);
       }
 
       const photoInput = form.querySelector('input[type="file"]');
-      if (photoInput && photoInput.files[0]) {
-        const photoFile = photoInput.files[0];
-        const done = function (dataUrl) {
+      if (photoInput && photoInput.files && photoInput.files[0]) {
+        compressImage(photoInput.files[0]).then(function (dataUrl) {
           record.photo = dataUrl;
           finishSave();
-        };
-        if (type === 'insect') {
-          compressImage(photoFile).then(done).catch(function () {
-            alert('Could not read the trap photo. Try another photo.');
-          });
-        } else {
-          const reader = new FileReader();
-          reader.onload = function (e) { done(e.target.result); };
-          reader.readAsDataURL(photoFile);
-        }
+        }).catch(function () {
+          alert('Could not read the photo. Try another photo.');
+        });
       } else {
         finishSave();
       }
+      return false;
     }
 
+    // ---- Sync: every record is kept on the phone and retried until the sheet confirms it ----
+    function getSyncUrl() { return (localStorage.getItem('kinaginSyncUrl') || '').trim(); }
+    function getSyncToken() { return (localStorage.getItem('kinaginSyncToken') || '').trim(); }
+
     function storeRecord(record) {
-      const records = JSON.parse(localStorage.getItem('kinaginRecords') || '[]');
+      record.syncStatus = getSyncUrl() ? 'pending' : 'local';
+      const records = loadRecords();
       records.push(record);
-      localStorage.setItem('kinaginRecords', JSON.stringify(records));
-      
-      // Cloud sync if URL is configured
-      const syncUrl = localStorage.getItem('kinaginSyncUrl');
-      if (syncUrl) {
-        fetch(syncUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(record),
-          mode: 'no-cors' // Apps Script often needs this
-        }).then(() => console.log('Synced to sheet'))
-          .catch(() => console.log('Sync failed – will stay local'));
+      if (!saveRecords(records)) {
+        alert('This phone is out of storage space, so the record was NOT saved. Open View Saved Records, sync and export, then try again.');
+        return false;
+      }
+      refreshSyncBanner();
+      if (record.syncStatus === 'pending') sendRecord(record.id, true);
+      return true;
+    }
+
+    function isUnsynced(r) { return r.syncStatus !== 'synced'; }
+
+    function syncLabel(r) {
+      switch (r.syncStatus) {
+        case 'synced': return ['synced', 'In Google Sheet'];
+        case 'sent': return ['waiting', 'Sent, not confirmed'];
+        case 'pending': case 'failed': return ['waiting', 'Waiting to send'];
+        case 'local': return ['local', 'Not sent – sync not set up'];
+        default: return ['waiting', 'Older record – not confirmed'];
       }
     }
 
+    function payloadFor(record) {
+      const copy = {};
+      Object.keys(record).forEach(function (k) {
+        if (['syncStatus', 'syncAttempts', 'lastAttempt', 'syncError', 'syncedAt'].indexOf(k) === -1) copy[k] = record[k];
+      });
+      const token = getSyncToken();
+      if (token) copy.token = token;
+      return copy;
+    }
+
+    // 'synced' when the sheet replied ok, 'sent' when the phone could send but not read a reply,
+    // 'failed' when it could not send at all.
+    async function postRecord(url, payload) {
+      const body = JSON.stringify(payload);
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, redirect: 'follow' });
+        let data = null;
+        try { data = JSON.parse(await res.text()); } catch (e) {}
+        if (data && (data.status === 'ok' || data.status === 'duplicate')) return { state: 'synced' };
+        if (data && data.status === 'error') return { state: 'failed', error: data.message || 'Sheet error' };
+        return { state: res.ok ? 'sent' : 'failed', error: res.ok ? '' : 'HTTP ' + res.status };
+      } catch (err) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return { state: 'failed', error: 'offline' };
+        try {
+          await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body });
+          return { state: 'sent' };
+        } catch (err2) {
+          return { state: 'failed', error: 'network' };
+        }
+      }
+    }
+
+    const inFlight = {};
+    async function sendRecord(id) {
+      const url = getSyncUrl();
+      if (!url || inFlight[id]) return null;
+      const record = loadRecords().find(function (r) { return String(r.id) === String(id); });
+      if (!record || record.syncStatus === 'synced') return record || null;
+      inFlight[id] = true;
+      try {
+        updateRecord(id, { lastAttempt: Date.now(), syncAttempts: (record.syncAttempts || 0) + 1 });
+        const result = await postRecord(url, payloadFor(record));
+        let status = result.state;
+        // A record already marked 'sent' stays 'sent' if the reply still cannot be read
+        if (status === 'failed' && record.syncStatus === 'sent') status = 'sent';
+        const changes = { syncStatus: status, syncError: result.error || '' };
+        if (status === 'synced') changes.syncedAt = new Date().toISOString();
+        return updateRecord(id, changes);
+      } finally {
+        delete inFlight[id];
+        refreshSyncBanner();
+        if (document.getElementById('records') && document.getElementById('records').classList.contains('active')) renderRecordsList();
+      }
+    }
+
+    let jsonpCount = 0;
+    function jsonp(url, params, timeoutMs) {
+      return new Promise(function (resolve, reject) {
+        const name = 'kinaginJsonp' + Date.now() + '_' + (jsonpCount++);
+        const query = Object.keys(params || {}).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); });
+        query.push('callback=' + name);
+        const script = document.createElement('script');
+        let done = false;
+        const timer = setTimeout(function () { finish(); reject(new Error('timeout')); }, timeoutMs || 15000);
+        function finish() {
+          done = true;
+          clearTimeout(timer);
+          try { delete window[name]; } catch (e) { window[name] = undefined; }
+          if (script.parentNode) script.parentNode.removeChild(script);
+        }
+        window[name] = function (data) { if (!done) { finish(); resolve(data); } };
+        script.onerror = function () { if (!done) { finish(); reject(new Error('load failed')); } };
+        script.src = url + (url.indexOf('?') === -1 ? '?' : '&') + query.join('&');
+        document.head.appendChild(script);
+      });
+    }
+
+    // Asks the Apps Script whether it is version 2 (ignores repeats). Older records are only re-sent then.
+    async function serverInfo(force) {
+      const url = getSyncUrl();
+      if (!url) return null;
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem('kinaginServerInfo') || 'null'); } catch (e) {}
+      if (!force && cached && cached.url === url && Date.now() - cached.checkedAt < 60 * 60 * 1000) return cached;
+      let info = null;
+      try {
+        const res = await fetch(url + (url.indexOf('?') === -1 ? '?' : '&') + 'ping=1');
+        info = JSON.parse(await res.text());
+      } catch (e) {
+        try { info = await jsonp(url, { ping: 1 }, 10000); } catch (e2) { info = null; }
+      }
+      if (!info) return cached && cached.url === url ? cached : null;
+      const result = { url: url, version: Number(info.version || 1), dedupe: !!info.dedupe, checkedAt: Date.now() };
+      try { localStorage.setItem('kinaginServerInfo', JSON.stringify(result)); } catch (e) {}
+      return result;
+    }
+
+    let syncRunning = false;
+    async function syncPending(options) {
+      const force = !!(options && options.force);
+      const url = getSyncUrl();
+      if (!url || syncRunning) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      syncRunning = true;
+      try {
+        let info = null;
+        const records = loadRecords().filter(isUnsynced);
+        const needsDedupe = records.some(function (r) { return !r.syncStatus || r.syncStatus === 'sent'; });
+        if (needsDedupe) info = await serverInfo(force);
+        const safeToResend = !!(info && info.dedupe);
+        for (let i = 0; i < records.length; i++) {
+          const r = records[i];
+          if (!r.syncStatus || r.syncStatus === 'sent') {
+            if (!safeToResend) continue;
+            if (r.syncStatus === 'sent' && !force && r.lastAttempt && Date.now() - r.lastAttempt < 10 * 60 * 1000) continue;
+          }
+          await sendRecord(r.id);
+        }
+      } finally {
+        syncRunning = false;
+        refreshSyncBanner();
+      }
+    }
+
+    function syncNow() {
+      if (!getSyncUrl()) {
+        alert('Sync is not set up on this phone. Add the Web App URL under Cloud Sync Settings.');
+        return Promise.resolve();
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        alert('No internet right now. Records will be sent when the phone is back online.');
+        return Promise.resolve();
+      }
+      return syncPending({ force: true }).then(function () {
+        const left = loadRecords().filter(isUnsynced).length;
+        if (document.getElementById('records').classList.contains('active')) renderRecordsList();
+        if (left) alert(left + ' record(s) are still not confirmed in the Google Sheet. They will be retried. Export them if you need a copy now.');
+        else alert('All records are in the Google Sheet.');
+      });
+    }
+
+    function refreshSyncBanner() {
+      const banner = document.getElementById('syncBanner');
+      if (!banner) return;
+      const records = loadRecords();
+      const unsynced = records.filter(isUnsynced).length;
+      if (!getSyncUrl() && records.length) {
+        banner.style.display = 'block';
+        banner.innerHTML = 'Sync is not set up on this phone, so ' + records.length + ' record(s) are only on this phone. Open Cloud Sync Settings to connect the Google Sheet.';
+      } else if (unsynced) {
+        banner.style.display = 'block';
+        banner.innerHTML = unsynced + ' record(s) on this phone are not confirmed in the Google Sheet yet. They are retried automatically when the phone is online.' +
+          '<br><button type="button" onclick="syncNow()">Sync now</button>';
+      } else {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+      }
+      const settingsText = document.getElementById('syncStatusText');
+      if (settingsText) settingsText.textContent = records.length ? (records.length - unsynced) + ' of ' + records.length + ' records on this phone are confirmed in the Google Sheet.' : '';
+    }
+
+    window.addEventListener('online', function () { syncPending(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') syncPending();
+    });
+    setInterval(function () {
+      if (loadRecords().some(isUnsynced)) syncPending();
+    }, 120000);
+
     function showSettings() {
-      document.getElementById('home').style.display = 'none';
-      document.querySelectorAll('.form-view').forEach(el => el.classList.remove('active'));
+      hideAllViews();
       document.getElementById('settings').classList.add('active');
-      document.getElementById('backBtn').style.display = 'block';
-      const url = localStorage.getItem('kinaginSyncUrl') || '';
-      document.getElementById('syncUrl').value = url;
+      document.getElementById('syncUrl').value = getSyncUrl();
+      document.getElementById('syncToken').value = getSyncToken();
+      refreshSyncBanner();
     }
 
     function saveSyncUrl() {
       const url = document.getElementById('syncUrl').value.trim();
+      const token = document.getElementById('syncToken').value.trim();
+      if (token) localStorage.setItem('kinaginSyncToken', token);
+      else localStorage.removeItem('kinaginSyncToken');
+      localStorage.removeItem('kinaginServerInfo');
       if (url) {
         localStorage.setItem('kinaginSyncUrl', url);
-        alert('Sync URL saved. New records will go to the Google Sheet.');
+        alert('Sync settings saved. Records on this phone will be sent to the Google Sheet.');
       } else {
         localStorage.removeItem('kinaginSyncUrl');
-        alert('Sync disabled.');
+        alert('Sync turned off. New records stay on this phone only.');
       }
       showHome();
+      syncPending({ force: true });
     }
 
+    // ---- Fuel ----
     function fuelVehicleChanged() {
       const notes = document.getElementById('fuelNotes');
       const vehicle = document.getElementById('fuelVehicle').value;
-      if (vehicle === 'Other') notes.setAttribute('required', 'required');
-      else notes.removeAttribute('required');
+      setRequired(notes, vehicle === 'Other');
+    }
+
+    function fuelSourceChanged() {
+      const bowser = document.getElementById('fuelSource').value === 'Farm bowser';
+      document.getElementById('fuelMeterBox').style.display = bowser ? 'block' : 'none';
+      setRequired(document.getElementById('openingTotal'), bowser);
+      setRequired(document.getElementById('closingTotal'), bowser);
+      if (!bowser) {
+        document.getElementById('openingTotal').value = '';
+        document.getElementById('closingTotal').value = '';
+        document.getElementById('fuelMeterNote').textContent = '';
+      } else {
+        const last = lastBowserClosing(document.querySelector('#fuel form').elements['fuelType'].value);
+        const opening = document.getElementById('openingTotal');
+        if (last !== null && !opening.value) opening.placeholder = 'Last closing on this phone: ' + last;
+      }
     }
 
     function updateFuelLitres() {
       const opening = parseFloat(document.getElementById('openingTotal').value);
       const closing = parseFloat(document.getElementById('closingTotal').value);
+      const note = document.getElementById('fuelMeterNote');
+      note.textContent = '';
       if (!isNaN(opening) && !isNaN(closing)) {
         const litres = Math.round((closing - opening) * 10) / 10;
-        document.getElementById('fuelLitres').value = litres >= 0 ? litres : '';
+        if (litres < 0) note.textContent = 'Closing must be the same as or more than opening.';
+        else if (litres > FUEL_MAX_LITRES) note.textContent = 'That is ' + litres + ' L – check the readings.';
+        document.getElementById('fuelLitres').value = litres > 0 && litres <= FUEL_MAX_LITRES ? litres : '';
       }
     }
 
@@ -1428,20 +2251,44 @@
       return document.getElementById('fuelSignature').dataset.signed === '1';
     }
 
+    // ---- Other forms ----
+    function fertMethodChanged() {
+      const method = document.getElementById('fertMethod').value;
+      const wind = method.indexOf('Broadcast') === 0 || method.indexOf('Foliar') === 0;
+      document.getElementById('fertWindBox').style.display = wind ? 'block' : 'none';
+      setRequired(document.getElementById('fertWindSpeed'), wind);
+      setRequired(document.getElementById('fertWindDir'), wind);
+      if (!wind) {
+        document.getElementById('fertWindSpeed').value = '';
+        document.getElementById('fertWindDir').value = '';
+      }
+    }
+
+    function chemMovementChanged() {
+      const movement = document.getElementById('chemMovement').value;
+      const received = movement.indexOf('Received') === 0;
+      const disposed = movement.indexOf('Disposed') === 0;
+      document.getElementById('chemReceivedBox').style.display = received ? 'block' : 'none';
+      document.getElementById('chemDisposalBox').style.display = disposed ? 'block' : 'none';
+      setRequired(document.getElementById('chemSupplier'), received);
+      setRequired(document.getElementById('chemDisposal'), disposed);
+    }
+
     function showSuccess(type, form) {
       const successEl = document.getElementById(type + 'Success');
       if (successEl) {
         successEl.style.display = 'block';
-        setTimeout(() => successEl.style.display = 'none', 4000);
+        setTimeout(function () { successEl.style.display = 'none'; }, 4000);
       }
       if (form) {
         form.reset();
-        const dateInput = form.querySelector('input[type="date"]');
-        if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
+        setDefaultDates(form);
+        restoreCompletedBy(form);
       }
       if (type === 'fuel') {
         clearFuelSignature();
         fuelVehicleChanged();
+        fuelSourceChanged();
       }
       if (type === 'spray') {
         clearChecks('sprayBlocks');
@@ -1449,68 +2296,121 @@
         addSprayProduct();
         const note = document.getElementById('sprayCropNote');
         if (note) note.textContent = '';
+        sprayDriftChanged();
+        updateSprayEhd();
       }
       if (type === 'irrigation') clearChecks('irrigationBlocks');
       if (type === 'insect') {
         document.getElementById('insectRows').innerHTML = '';
         addInsectRow();
+        exoticChanged();
       }
       if (type === 'harvest') {
         document.getElementById('harvestBins').innerHTML = '';
         addHarvestBin();
         harvestCropChanged();
+        delete document.getElementById('harvestLot').dataset.manual;
+        harvestRefresh();
       }
-      document.querySelectorAll('.photo-preview').forEach(img => { img.style.display = 'none'; img.src = ''; });
+      if (type === 'fertigation') fertMethodChanged();
+      if (type === 'chemical') chemMovementChanged();
+      document.querySelectorAll('.photo-preview').forEach(function (img) { img.style.display = 'none'; img.src = ''; });
+      if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
     }
 
-    function showRecords() {
-      document.getElementById('home').style.display = 'none';
-      document.querySelectorAll('.form-view').forEach(el => el.classList.remove('active'));
-      document.getElementById('records').classList.add('active');
-      document.getElementById('backBtn').style.display = 'block';
-      
-      const records = JSON.parse(localStorage.getItem('kinaginRecords') || '[]');
+    // ---- Records list, export and clearing ----
+    function recordTime(r) {
+      if (typeof r.id === 'number' && r.id > 1000000000000) return r.id;
+      const t = Date.parse(r.timestamp);
+      return isNaN(t) ? 0 : t;
+    }
+
+    function renderRecordsList() {
+      const records = loadRecords();
       const list = document.getElementById('recordsList');
-      if (records.length === 0) {
+      const unsynced = records.filter(isUnsynced).length;
+      document.getElementById('syncSummary').textContent = records.length
+        ? records.length + ' record(s) on this phone, ' + unsynced + ' not confirmed in the Google Sheet.'
+        : '';
+      if (!records.length) {
         list.innerHTML = '<p>No records saved yet.</p>';
         return;
       }
-      list.innerHTML = records.slice().reverse().map(r => `
-        <div class="record-item">
-          <strong>${r.type.toUpperCase()}</strong> • ${r.date || r.timestamp.split('T')[0]}<br>
-          ${r.block ? 'Block: ' + r.block + '<br>' : ''}
-          ${r.product ? 'Product: ' + r.product + '<br>' : ''}
-          ${r.trapId ? 'Trap: ' + r.trapId + ' • Count: ' + r.count + '<br>' : ''}
-          ${r.quantity ? 'Qty: ' + r.quantity + '<br>' : ''}
-          ${r.litres ? 'Litres: ' + r.litres + '<br>' : ''}
-          <small style="color:#666;">Saved ${new Date(r.timestamp).toLocaleString()}</small>
-        </div>
-      `).join('');
+      list.innerHTML = records.slice().reverse().map(function (r) {
+        const s = syncLabel(r);
+        const saved = r.timestamp ? new Date(r.timestamp) : null;
+        return '<div class="record-item">' +
+          '<strong>' + esc(TYPE_LABELS[r.type] || String(r.type || 'Record')) + '</strong> &bull; ' + esc(r.date || String(r.timestamp || '').split('T')[0]) +
+          '<span class="badge ' + s[0] + '">' + esc(s[1]) + '</span><br>' +
+          (r.recordId ? '<small>' + esc(r.recordId) + '</small><br>' : '') +
+          (r.block ? 'Block: ' + esc(r.block) + '<br>' : '') +
+          (r.product ? 'Product: ' + esc(r.product) + '<br>' : '') +
+          (r.ehd ? 'Earliest harvest: ' + esc(niceDate(r.ehd)) + '<br>' : '') +
+          (r.lotId ? 'Lot: ' + esc(r.lotId) + '<br>' : '') +
+          (r.trapId ? 'Trap: ' + esc(r.trapId) + ' &bull; Count: ' + esc(r.count) + '<br>' : '') +
+          (r.quantity && r.type !== 'spray' ? 'Qty: ' + esc(r.quantity) + '<br>' : '') +
+          (r.litres ? 'Litres: ' + esc(r.litres) + '<br>' : '') +
+          (r.completedBy ? 'Completed by: ' + esc(r.completedBy) + '<br>' : '') +
+          '<small style="color:#666;">Saved ' + esc(saved && !isNaN(saved) ? saved.toLocaleString() : '') + '</small>' +
+          '</div>';
+      }).join('');
+    }
+
+    function showRecords() {
+      hideAllViews();
+      document.getElementById('records').classList.add('active');
+      renderRecordsList();
     }
 
     function exportData() {
-      const records = JSON.parse(localStorage.getItem('kinaginRecords') || '[]');
+      const records = loadRecords();
       const blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'kinagin-farm-records-' + new Date().toISOString().split('T')[0] + '.json';
+      a.download = 'kinagin-farm-records-' + localDateString() + '.json';
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      localStorage.setItem('kinaginLastExport', String(Date.now()));
+      return records.length;
     }
 
     function clearAllData() {
-      if (confirm('Delete all saved records on this phone? This cannot be undone.')) {
-        localStorage.removeItem('kinaginRecords');
-        showRecords();
+      const records = loadRecords();
+      if (!records.length) {
+        alert('There are no records on this phone.');
+        return false;
       }
+      const unsynced = records.filter(isUnsynced);
+      const lastExport = Number(localStorage.getItem('kinaginLastExport') || 0);
+      const notExported = unsynced.filter(function (r) { return recordTime(r) >= lastExport; });
+      if (unsynced.length && (!lastExport || notExported.length)) {
+        alert(unsynced.length + ' record(s) are not confirmed in the Google Sheet. Tap "Sync now", or "Export all records" to keep a copy, before clearing this phone.');
+        return false;
+      }
+      const answer = prompt('This deletes all ' + records.length + ' records from this phone. Type DELETE to confirm.');
+      if (answer === null || answer.trim() !== 'DELETE') {
+        alert('Nothing was deleted.');
+        return false;
+      }
+      localStorage.removeItem(STORE_KEY);
+      renderRecordsList();
+      refreshSyncBanner();
+      return true;
     }
 
+    // ---- Start-up ----
+    fillPeople();
+    setDefaultDates(document);
     renderBlockPicker('sprayBlocks');
     renderBlockPicker('irrigationBlocks');
     addSprayProduct();
     addInsectRow();
     addHarvestBin();
+    refreshSyncBanner();
+    setTimeout(function () { syncPending(); }, 1500);
 
     (function setupInstallCard() {
       const title = document.getElementById('installTitle');

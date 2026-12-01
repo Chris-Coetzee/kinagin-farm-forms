@@ -1,4 +1,4 @@
-const CACHE = 'kinagin-v7';
+const CACHE = 'kinagin-v8';
 const FILES = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './report.html'];
 
 self.addEventListener('install', function (event) {
@@ -25,6 +25,8 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
+  // Only this app's own files. Google Sheet sync and report requests always go to the network.
+  if (new URL(event.request.url).origin !== self.location.origin) return;
   event.respondWith(
     fetch(event.request).then(function (response) {
       const copy = response.clone();
