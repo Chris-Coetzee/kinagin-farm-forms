@@ -31,13 +31,15 @@
 <body>
   <div class="container">
     <h1>Kinagin Farm – Printable Reports</h1>
-    <p class="note no-print">Loads the real rows from your Google Sheet. Paste the same Web App URL used in Cloud Sync Settings.</p>
+    <p class="note no-print">Loads the real rows from your Google Sheet. The farm default sync address is filled in automatically when it is set in config.json. You can still paste a different Web App URL and save it.</p>
 
     <div class="controls no-print">
       <div>
         <label for="syncUrl">Web App URL</label>
         <input type="url" id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec">
         <button type="button" onclick="saveUrl()">Save URL</button>
+        <button type="button" onclick="useFarmDefault()">Use farm default</button>
+        <p class="note" id="farmConfigStatus"></p>
       </div>
       <div>
         <label for="reportType">Report Type</label>
@@ -65,7 +67,7 @@
     </div>
 
     <div id="reportArea">
-      <p>Paste your Web App URL, choose a report, then click Load records.</p>
+      <p>Choose a report, then click Load records. The Web App URL is filled from the farm default when it is set.</p>
     </div>
   </div>
 
@@ -85,8 +87,105 @@
       visitor: 'Visitor Log'
     };
 
-    const saved = localStorage.getItem('kinaginSyncUrl') || '';
-    document.getElementById('syncUrl').value = saved;
+    var farmConfig = { SYNC_URL: '', SYNC_KEY: '' };
+
+    function normalizeFarmConfig(raw) {
+      raw = raw || {};
+      return {
+        SYNC_URL: String(raw.SYNC_URL || raw.syncUrl || '').trim(),
+        SYNC_KEY: String(raw.SYNC_KEY || raw.syncKey || '').trim()
+      };
+    }
+
+    function isManualSyncOverride() {
+      return localStorage.getItem('kinaginSyncManual') === '1';
+    }
+
+    function setManualSyncOverride(on) {
+      if (on) localStorage.setItem('kinaginSyncManual', '1');
+      else localStorage.removeItem('kinaginSyncManual');
+    }
+
+    function cacheFarmConfig(cfg) {
+      try { localStorage.setItem('kinaginFarmConfig', JSON.stringify(cfg)); } catch (e) {}
+    }
+
+    function readCachedFarmConfig() {
+      try { return normalizeFarmConfig(JSON.parse(localStorage.getItem('kinaginFarmConfig') || 'null')); }
+      catch (e) { return { SYNC_URL: '', SYNC_KEY: '' }; }
+    }
+
+    function applyFarmConfig(cfg, options) {
+      options = options || {};
+      cfg = normalizeFarmConfig(cfg);
+      farmConfig = cfg;
+      if (!options.forceDefault && isManualSyncOverride()) return false;
+      if (!cfg.SYNC_URL && !options.forceDefault) return false;
+      if ((localStorage.getItem('kinaginSyncUrl') || '').trim() !== cfg.SYNC_URL) {
+        if (cfg.SYNC_URL) localStorage.setItem('kinaginSyncUrl', cfg.SYNC_URL);
+        else localStorage.removeItem('kinaginSyncUrl');
+      }
+      if (options.forceDefault || cfg.SYNC_KEY) {
+        const current = (localStorage.getItem('kinaginSyncToken') || '').trim();
+        if (current !== cfg.SYNC_KEY) {
+          if (cfg.SYNC_KEY) localStorage.setItem('kinaginSyncToken', cfg.SYNC_KEY);
+          else localStorage.removeItem('kinaginSyncToken');
+        }
+      }
+      return true;
+    }
+
+    function refreshFarmConfigStatus() {
+      const el = document.getElementById('farmConfigStatus');
+      if (!el) return;
+      if (!farmConfig.SYNC_URL) {
+        el.textContent = 'No farm default is set yet. Paste the Web App URL used in Cloud Sync Settings, or add it to config.json.';
+        return;
+      }
+      el.textContent = isManualSyncOverride()
+        ? 'This computer is using a manual sync address, not the farm default. Click “Use farm default” to go back.'
+        : 'Using the farm default sync address. It updates automatically when this page is opened with signal.';
+    }
+
+    function fillUrlField() {
+      document.getElementById('syncUrl').value = localStorage.getItem('kinaginSyncUrl') || '';
+      refreshFarmConfigStatus();
+    }
+
+    function fetchFarmConfig() {
+      return fetch('./config.json', { cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('config ' + res.status);
+        return res.json();
+      }).then(function (raw) {
+        const cfg = normalizeFarmConfig(raw);
+        cacheFarmConfig(cfg);
+        return cfg;
+      }).catch(function () {
+        return readCachedFarmConfig();
+      });
+    }
+
+    function loadAndApplyFarmConfig() {
+      return fetchFarmConfig().then(function (cfg) {
+        applyFarmConfig(cfg);
+        fillUrlField();
+        return cfg;
+      });
+    }
+
+    function useFarmDefault() {
+      const cfg = farmConfig.SYNC_URL ? farmConfig : readCachedFarmConfig();
+      if (!cfg.SYNC_URL) {
+        alert('No farm default is set yet. Paste the Web App URL into config.json on GitHub, then reload this page once with signal.');
+        return;
+      }
+      setManualSyncOverride(false);
+      applyFarmConfig(cfg, { forceDefault: true });
+      fillUrlField();
+    }
+
+    fillUrlField();
+    window.kinaginFarmConfigReady = loadAndApplyFarmConfig();
 
     function localDateString(d) {
       return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -99,11 +198,18 @@
 
     function saveUrl() {
       const url = document.getElementById('syncUrl').value.trim();
+      const farmUrl = farmConfig.SYNC_URL || '';
+      const token = (localStorage.getItem('kinaginSyncToken') || '').trim();
+      const farmKey = farmConfig.SYNC_KEY || '';
+      if (farmUrl && (url !== farmUrl || token !== farmKey)) setManualSyncOverride(true);
+      else setManualSyncOverride(false);
       if (!url) {
         localStorage.removeItem('kinaginSyncUrl');
+        refreshFarmConfigStatus();
         return;
       }
       localStorage.setItem('kinaginSyncUrl', url);
+      refreshFarmConfigStatus();
     }
 
     function esc(value) {
@@ -178,7 +284,7 @@
       const to = document.getElementById('toDate').value;
       const area = document.getElementById('reportArea');
       if (!url) {
-        area.innerHTML = '<p class="error">Paste the Google Apps Script Web App URL first (the same one used in Cloud Sync Settings).</p>';
+        area.innerHTML = '<p class="error">No Web App URL is set. Open the app once with signal so it can load the farm default, or paste the URL above.</p>';
         return;
       }
       area.innerHTML = '<p>Loading records from the sheet…</p>';
