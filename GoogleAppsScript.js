@@ -3,11 +3,30 @@
  * Separate sheet per form type + safe handling of missing fields
  */
 
+var SCRIPT_VERSION = 2;
+
+/**
+ * The phone app sends each record as a text/plain POST containing JSON, with a unique "id".
+ * The reply is JSON, so the app only marks a record as synced when it gets status "ok".
+ * If the same id arrives twice (phone lost signal before it saw the reply, then retried),
+ * the second copy is acknowledged but NOT written again.
+ */
 function doPost(e) {
+  const lock = LockService.getScriptLock();
   try {
+    lock.waitLock(30000);
     const data = JSON.parse(e.postData.contents);
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const type = (data.type || 'Unknown').toLowerCase();
+    const recordId = data.id === undefined || data.id === null ? '' : String(data.id);
+
+    if (recordId) {
+      if (isDuplicate(ss, recordId, data, type)) {
+        rememberId(ss, recordId, type);
+        return jsonOut({ status: 'ok', duplicate: true, id: recordId, version: SCRIPT_VERSION });
+      }
+    }
+
     if (data.photo) data.photo = storeImage(data.photo, type + '-' + Date.now() + '.jpg');
     if (data.signature) data.signature = storeImage(data.signature, 'signature-' + Date.now() + '.jpg');
     
@@ -61,15 +80,56 @@ function doPost(e) {
     if (backup.signature && String(backup.signature).length > 200) backup.signature = '[signature stored on the form sheet]';
     fullSheet.appendRow([data.timestamp || new Date().toISOString(), type, JSON.stringify(backup)]);
     
-    return ContentService
-      .createTextOutput(JSON.stringify({ status: 'ok', sheet: sheetName }))
-      .setMimeType(ContentService.MimeType.JSON);
+    if (recordId) rememberId(ss, recordId, type);
+    return jsonOut({ status: 'ok', sheet: sheetName, id: recordId, version: SCRIPT_VERSION });
       
   } catch (err) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ status: 'error', message: err.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut({ status: 'error', message: err.toString() });
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
   }
+}
+
+function jsonOut(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+var ID_SHEET = 'SyncedIds';
+
+// Has this record id already been written?  (Hidden helper sheet, one row per record id.)
+function isDuplicate(ss, recordId, data, type) {
+  const idSheet = ss.getSheetByName(ID_SHEET);
+  if (idSheet && idSheet.getLastRow() > 0) {
+    const hit = idSheet.getRange(1, 1, idSheet.getLastRow(), 1)
+      .createTextFinder(recordId).matchEntireCell(true).matchCase(true).findNext();
+    if (hit) return true;
+  }
+  // Records saved by the OLD app version have no id on the sheet. They were already sent once,
+  // so look for the same type + timestamp in the FullRecords backup before writing again.
+  if (data.legacy && data.timestamp) {
+    const full = ss.getSheetByName('FullRecords');
+    if (full && full.getLastRow() > 1) {
+      const needle = '"timestamp":"' + data.timestamp + '"';
+      const hits = full.getRange(2, 1, full.getLastRow() - 1, 3)
+        .createTextFinder(needle).matchCase(true).findAll();
+      for (let i = 0; i < hits.length; i++) {
+        const row = hits[i].getRow();
+        if (String(full.getRange(row, 2).getValue()).toLowerCase() === type) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function rememberId(ss, recordId, type) {
+  let idSheet = ss.getSheetByName(ID_SHEET);
+  if (!idSheet) {
+    idSheet = ss.insertSheet(ID_SHEET);
+    idSheet.hideSheet();
+  }
+  idSheet.appendRow([recordId, type, new Date()]);
 }
 
 function storeImage(dataUrl, filename) {
@@ -211,7 +271,7 @@ function doGet(e) {
 
     let result;
     if (!type || !sheetNames[type]) {
-      result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running' };
+      result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION, dedupe: true };
     } else {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sheet = ss.getSheetByName(sheetNames[type]);

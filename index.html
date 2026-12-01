@@ -50,6 +50,13 @@
     .records-list { background: white; border-radius: 12px; padding: 16px; margin-top: 16px; }
     .record-item { border-bottom: 1px solid #eee; padding: 12px 0; font-size: 0.9rem; }
     .record-item:last-child { border: none; }
+    #syncBar { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: 0.8rem; flex-wrap: wrap; }
+    #syncDot { width: 10px; height: 10px; border-radius: 50%; background: #adb5bd; flex: none; }
+    #syncDot.ok { background: #95d5b2; } #syncDot.off { background: #e63946; } #syncDot.warn { background: #ffb703; } #syncDot.busy { background: #90e0ef; }
+    #syncBar button { width: auto; padding: 5px 12px; font-size: 0.8rem; background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.6); border-radius: 14px; }
+    #updateBar { display: none; background: #1d3557; color: #fff; text-align: center; padding: 8px; font-size: 0.85rem; cursor: pointer; }
+    .sync-tag { font-size: 0.75rem; font-weight: 700; }
+    .sync-tag.ok { color: #2d6a4f; } .sync-tag.wait { color: #b45309; }
     footer { text-align: center; padding: 20px; font-size: 0.8rem; color: #666; }
     @media (max-width: 480px) { .container { padding: 12px; } }
   </style>
@@ -59,7 +66,9 @@
     <button class="back-btn" id="backBtn" style="display:none;" onclick="showHome()">←</button>
     <h1>Kinagin Farm Forms</h1>
     <p>Field records for employees</p>
+    <div id="syncBar"><span id="syncDot"></span><span id="syncText">Checking…</span><button type="button" id="syncBtn" style="display:none;" onclick="syncNow(true)">Sync now</button></div>
   </header>
+  <div id="updateBar" onclick="location.reload()">A new version of the app is ready. Tap here to reload (finish any form first).</div>
 
   <div class="container">
     <!-- Home Screen -->
@@ -112,9 +121,10 @@
         <input type="url" id="syncUrl" placeholder="Paste the Web App URL here" value="">
       </div>
       <p style="font-size:0.85rem; color:#666; margin-bottom:16px;">
-        Once set, every new record will be sent to your shared Google Sheet when the phone has internet. Local copy is always kept.
+        Once set, every new record is saved on the phone first, then sent to your shared Google Sheet whenever the phone has internet. Records made while offline wait and send automatically when you are back online. Local copy is always kept.
       </p>
       <button onclick="saveSyncUrl()">Save Sync URL</button>
+      <button class="secondary" onclick="syncNow(true)">Sync now</button>
       <button class="secondary" onclick="showHome()">Back</button>
     </div>
 
@@ -930,7 +940,7 @@
     </div>
   </div>
 
-  <footer>Kinagin Farm Forms • Data stored locally on this device</footer>
+  <footer id="footerNote">Kinagin Farm Forms • Saved on this phone first, sent to the Sheet when online</footer>
 
   <script>
     // Set today's date on all date fields
@@ -1150,7 +1160,7 @@
           const img = new Image();
           img.onerror = reject;
           img.onload = function () {
-            const sizes = [[900, 0.6], [640, 0.5], [480, 0.4], [360, 0.35]];
+            const sizes = [[1280, 0.7], [1024, 0.6], [800, 0.5], [600, 0.4], [480, 0.35]];
             let dataUrl = '';
             for (let i = 0; i < sizes.length; i++) {
               const maxW = sizes[i][0];
@@ -1161,7 +1171,7 @@
               canvas.height = Math.max(1, Math.round(img.height * scale));
               canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
               dataUrl = canvas.toDataURL('image/jpeg', quality);
-              if (dataUrl.length < 42000) break;
+              if (dataUrl.length < 300000) break;
             }
             resolve(dataUrl);
           };
@@ -1241,7 +1251,7 @@
         }
       }
       const formData = new FormData(form);
-      const record = { type, timestamp: new Date().toISOString(), id: Date.now() };
+      const record = { type, timestamp: new Date().toISOString(), id: newRecordId() };
       
       for (let [key, value] of formData.entries()) {
         if (key !== 'photo') record[key] = value;
@@ -1289,9 +1299,16 @@
         record.quantity = String(bins.length);
       }
 
+      if (form.dataset.saving === '1') return; // ignore double taps
+      form.dataset.saving = '1';
       function finishSave() {
-        storeRecord(record);
-        showSuccess(type, form);
+        storeRecord(record).then(function () {
+          form.dataset.saving = '';
+          showSuccess(type, form);
+        }).catch(function (err) {
+          form.dataset.saving = '';
+          alert('Could not save this record on the phone (' + ((err && err.message) || 'storage full') + '). Nothing was lost from the form – free up some space and tap Save again.');
+        });
       }
 
       const photoInput = form.querySelector('input[type="file"]');
@@ -1303,35 +1320,309 @@
         };
         if (type === 'insect') {
           compressImage(photoFile).then(done).catch(function () {
+            form.dataset.saving = '';
             alert('Could not read the trap photo. Try another photo.');
           });
         } else {
-          const reader = new FileReader();
-          reader.onload = function (e) { done(e.target.result); };
-          reader.readAsDataURL(photoFile);
+          // spray photo is optional: shrink it too so it saves and sends quickly on weak signal
+          compressImage(photoFile).then(done).catch(function () {
+            const reader = new FileReader();
+            reader.onload = function (e) { done(e.target.result); };
+            reader.onerror = function () { form.dataset.saving = ''; alert('Could not read the photo. Try another photo.'); };
+            reader.readAsDataURL(photoFile);
+          });
         }
       } else {
         finishSave();
       }
     }
 
-    function storeRecord(record) {
-      const records = JSON.parse(localStorage.getItem('kinaginRecords') || '[]');
-      records.push(record);
-      localStorage.setItem('kinaginRecords', JSON.stringify(records));
-      
-      // Cloud sync if URL is configured
-      const syncUrl = localStorage.getItem('kinaginSyncUrl');
-      if (syncUrl) {
-        fetch(syncUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(record),
-          mode: 'no-cors' // Apps Script often needs this
-        }).then(() => console.log('Synced to sheet'))
-          .catch(() => console.log('Sync failed – will stay local'));
+    // ---------------------------------------------------------------
+    // Offline-first storage + sync outbox
+    // Every record is saved on the phone FIRST (IndexedDB, falling back to
+    // localStorage) with a unique id and a _synced flag. A record is only
+    // marked synced after the Apps Script replies {status:"ok"}.
+    // ---------------------------------------------------------------
+    const LS_RECORDS = 'kinaginRecords';
+    const SYNC_RETRY_MS = 60000;
+
+    function newRecordId() {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return 'r-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+    }
+
+    // Records written by the older app have numeric ids (Date.now()) and no sync flag.
+    function normaliseRecord(rec) {
+      if (typeof rec.id !== 'string' || !rec.id) {
+        rec.id = 'legacy-' + (rec.id || Date.parse(rec.timestamp) || Date.now()) + '-' + (rec.type || 'x');
+        rec._legacy = true;
+      }
+      return rec;
+    }
+
+    const Store = (function () {
+      let mode = null;      // 'idb' or 'ls'
+      let db = null;
+      let readyPromise = null;
+
+      function lsRead() {
+        try { return JSON.parse(localStorage.getItem(LS_RECORDS) || '[]'); } catch (e) { return []; }
+      }
+      function lsWrite(list) { localStorage.setItem(LS_RECORDS, JSON.stringify(list)); }
+      function req(r) {
+        return new Promise(function (resolve, reject) {
+          r.onsuccess = function () { resolve(r.result); };
+          r.onerror = function () { reject(r.error); };
+        });
+      }
+      function txDone(tx) {
+        return new Promise(function (resolve, reject) {
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { reject(tx.error); };
+          tx.onabort = function () { reject(tx.error || new Error('Transaction aborted')); };
+        });
+      }
+
+      function openIdb() {
+        return new Promise(function (resolve, reject) {
+          if (!window.indexedDB) { reject(new Error('IndexedDB not available')); return; }
+          let r;
+          try { r = indexedDB.open('kinagin-farm', 1); } catch (e) { reject(e); return; }
+          r.onupgradeneeded = function () { r.result.createObjectStore('records', { keyPath: 'id' }); };
+          r.onsuccess = function () { resolve(r.result); };
+          r.onerror = function () { reject(r.error); };
+          r.onblocked = function () { reject(new Error('IndexedDB blocked')); };
+        });
+      }
+
+      // Move anything the old app left in localStorage into IndexedDB.
+      // localStorage is only cleared after the IndexedDB transaction committed.
+      async function migrateFromLocalStorage() {
+        const old = lsRead();
+        if (!old.length) { localStorage.removeItem(LS_RECORDS); return; }
+        const tx = db.transaction('records', 'readwrite');
+        const os = tx.objectStore('records');
+        old.forEach(function (rec) {
+          rec = normaliseRecord(rec);
+          os.add(rec).onerror = function (ev) { ev.preventDefault(); ev.stopPropagation(); }; // already there: keep the existing copy
+        });
+        await txDone(tx);
+        localStorage.removeItem(LS_RECORDS);
+      }
+
+      function init() {
+        if (readyPromise) return readyPromise;
+        readyPromise = (async function () {
+          try {
+            db = await openIdb();
+            mode = 'idb';
+            await migrateFromLocalStorage();
+          } catch (e) {
+            if (mode !== 'idb') {
+              mode = 'ls';
+              const list = lsRead().map(normaliseRecord);
+              try { lsWrite(list); } catch (err) {}
+            }
+            console.warn('Kinagin storage:', mode, e);
+          }
+          if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+        })();
+        return readyPromise;
+      }
+
+      return {
+        init: init,
+        mode: function () { return mode; },
+        async all() {
+          await init();
+          if (mode === 'ls') return lsRead();
+          const tx = db.transaction('records', 'readonly');
+          return req(tx.objectStore('records').getAll());
+        },
+        async put(rec) {
+          await init();
+          if (mode === 'ls') {
+            const list = lsRead();
+            const i = list.findIndex(function (r) { return r.id === rec.id; });
+            if (i >= 0) list[i] = rec; else list.push(rec);
+            lsWrite(list); // throws if the quota is exceeded, so the caller can tell the user
+            return;
+          }
+          const tx = db.transaction('records', 'readwrite');
+          tx.objectStore('records').put(rec);
+          await txDone(tx);
+        },
+        async clear() {
+          await init();
+          if (mode === 'ls') { localStorage.removeItem(LS_RECORDS); return; }
+          const tx = db.transaction('records', 'readwrite');
+          tx.objectStore('records').clear();
+          await txDone(tx);
+        }
+      };
+    })();
+
+    async function storeRecord(record) {
+      record._synced = false;
+      record._tries = 0;
+      await Store.put(record);        // saved on the phone first; throws if it could not be saved
+      updateSyncStatus();
+      syncNow(false);                 // opportunistic: harmless if offline
+    }
+
+    // ---------------- sync engine ----------------
+    const syncState = { running: false, lastError: '', legacyBlocked: 0, pending: 0, total: 0 };
+
+    function getSyncUrl() { return (localStorage.getItem('kinaginSyncUrl') || '').trim(); }
+
+    function fetchWithTimeout(url, options, ms) {
+      const ctrl = window.AbortController ? new AbortController() : null;
+      const timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms);
+      if (ctrl) options.signal = ctrl.signal;
+      return fetch(url, options).finally(function () { clearTimeout(timer); });
+    }
+
+    // Plain text/plain POST is a CORS "simple request" (no preflight), and Apps Script
+    // answers it with JSON, so we can read the reply and know the row really was written.
+    async function postRecord(url, rec) {
+      const payload = {};
+      Object.keys(rec).forEach(function (k) { if (k.charAt(0) !== '_') payload[k] = rec[k]; });
+      if (rec._legacy) payload.legacy = true;
+      const res = await fetchWithTimeout(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+        redirect: 'follow',
+        credentials: 'omit'
+      }, 90000);
+      const text = await res.text();
+      let json;
+      try { json = JSON.parse(text); } catch (e) { const err = new Error('The sync address did not reply with data. Check the Web App URL and that access is set to Anyone.'); err.unconfirmed = true; throw err; }
+      return json;
+    }
+
+    // Older phones' records were already sent once (fire-and-forget). They are only re-sent when the
+    // updated Apps Script (which skips rows it already has) is deployed.
+    async function serverSupportsDedupe(url) {
+      const res = await fetchWithTimeout(url + (url.indexOf('?') === -1 ? '?' : '&') + 'ping=' + Date.now(), { credentials: 'omit' }, 30000);
+      const json = await res.json();
+      return !!(json && json.dedupe === true);
+    }
+
+    async function runSync() {
+      const url = getSyncUrl();
+      if (!url) return;
+      syncState.running = true;
+      syncState.lastError = '';
+      syncState.legacyBlocked = 0;
+      updateSyncStatus();
+      try {
+        const recs = (await Store.all()).filter(function (r) { return !r._synced; })
+          .sort(function (a, b) { return String(a.timestamp).localeCompare(String(b.timestamp)); });
+        let dedupeOk = null;
+        for (let i = 0; i < recs.length; i++) {
+          const rec = recs[i];
+          try {
+            if (rec._legacy) {
+              if (dedupeOk === null) dedupeOk = await serverSupportsDedupe(url);
+              if (!dedupeOk) { syncState.legacyBlocked++; continue; }
+            }
+            const result = await postRecord(url, rec);
+            if (result && result.status === 'ok') {
+              rec._synced = true;
+              rec._syncedAt = new Date().toISOString();
+              delete rec._err;
+              await Store.put(rec);
+            } else {
+              rec._tries = (rec._tries || 0) + 1;
+              rec._err = (result && result.message) || 'Server error';
+              syncState.lastError = rec._err;
+              await Store.put(rec);
+            }
+          } catch (e) {
+            // No signal / timeout / unreadable reply: leave this and the rest queued for the next attempt.
+            syncState.lastError = e && e.unconfirmed ? e.message : '';
+            break;
+          }
+          updateSyncStatus();
+        }
+      } finally {
+        syncState.running = false;
+        updateSyncStatus();
       }
     }
+
+    async function syncNow(manual) {
+      if (!getSyncUrl()) {
+        updateSyncStatus();
+        if (manual) alert('Cloud Sync is not set up yet. Open Cloud Sync Settings and paste the Web App URL.');
+        return;
+      }
+      if (syncState.running) return;
+      if (manual && navigator.onLine === false) { alert('No signal right now. Your records are safe on this phone and will send when you are back online.'); return; }
+      if (navigator.locks && navigator.locks.request) {
+        // one sync at a time across open tabs / the home-screen app
+        await navigator.locks.request('kinagin-sync', { ifAvailable: true }, function (lock) { if (lock) return runSync(); });
+      } else {
+        await runSync();
+      }
+    }
+
+    async function updateSyncStatus() {
+      const bar = document.getElementById('syncBar');
+      if (!bar) return;
+      let records = [];
+      try { records = await Store.all(); } catch (e) {}
+      const pending = records.filter(function (r) { return !r._synced; }).length;
+      syncState.pending = pending;
+      const online = navigator.onLine !== false;
+      const url = getSyncUrl();
+      const dot = document.getElementById('syncDot');
+      const text = document.getElementById('syncText');
+      const btn = document.getElementById('syncBtn');
+      let msg;
+      let cls;
+      if (!online) {
+        cls = 'off';
+        msg = 'Offline – ' + (pending ? pending + ' waiting to sync' : 'all saved on this phone');
+      } else if (!url) {
+        cls = 'warn';
+        msg = 'Online – Cloud Sync not set up' + (pending ? ' (' + pending + ' waiting)' : '');
+      } else if (syncState.running) {
+        cls = 'busy';
+        msg = 'Syncing ' + pending + '…';
+      } else if (pending) {
+        cls = 'warn';
+        msg = 'Online – ' + pending + ' waiting to sync';
+        if (syncState.legacyBlocked) msg += ' (' + syncState.legacyBlocked + ' older need the updated Apps Script)';
+        else if (syncState.lastError) msg += ' – ' + syncState.lastError;
+      } else {
+        cls = 'ok';
+        msg = 'Online – all synced';
+      }
+      dot.className = cls;
+      text.textContent = msg;
+      btn.style.display = (url && pending && !syncState.running) ? 'inline-block' : 'none';
+      btn.disabled = syncState.running;
+      const foot = document.getElementById('footerNote');
+      if (foot) foot.textContent = 'Kinagin Farm Forms • Saved on this phone first, sent to the Sheet when online';
+    }
+
+    window.addEventListener('online', function () { updateSyncStatus(); syncNow(false); });
+    window.addEventListener('offline', updateSyncStatus);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        updateSyncStatus();
+        syncNow(false);
+        if (window.__swReg) window.__swReg.update().catch(function () {});
+      }
+    });
+    window.addEventListener('pageshow', function () { syncNow(false); });
+    setInterval(function () {
+      if (navigator.onLine !== false && syncState.pending > 0 && !document.hidden) syncNow(false);
+    }, SYNC_RETRY_MS);
+
+    Store.init().then(function () { updateSyncStatus(); syncNow(false); });
 
     function showSettings() {
       document.getElementById('home').style.display = 'none';
@@ -1346,12 +1637,14 @@
       const url = document.getElementById('syncUrl').value.trim();
       if (url) {
         localStorage.setItem('kinaginSyncUrl', url);
-        alert('Sync URL saved. New records will go to the Google Sheet.');
+        alert('Sync URL saved. Records on this phone will now go to the Google Sheet.');
       } else {
         localStorage.removeItem('kinaginSyncUrl');
         alert('Sync disabled.');
       }
       showHome();
+      updateSyncStatus();
+      syncNow(false);
     }
 
     function fuelVehicleChanged() {
@@ -1463,33 +1756,47 @@
       document.querySelectorAll('.photo-preview').forEach(img => { img.style.display = 'none'; img.src = ''; });
     }
 
-    function showRecords() {
+    function escHtml(v) {
+      return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    async function showRecords() {
       document.getElementById('home').style.display = 'none';
       document.querySelectorAll('.form-view').forEach(el => el.classList.remove('active'));
       document.getElementById('records').classList.add('active');
       document.getElementById('backBtn').style.display = 'block';
-      
-      const records = JSON.parse(localStorage.getItem('kinaginRecords') || '[]');
+
       const list = document.getElementById('recordsList');
+      let records = [];
+      try { records = await Store.all(); } catch (e) { list.innerHTML = '<p>Could not read saved records.</p>'; return; }
       if (records.length === 0) {
         list.innerHTML = '<p>No records saved yet.</p>';
         return;
       }
-      list.innerHTML = records.slice().reverse().map(r => `
+      records.sort(function (a, b) { return String(b.timestamp).localeCompare(String(a.timestamp)); });
+      list.innerHTML = records.map(r => `
         <div class="record-item">
-          <strong>${r.type.toUpperCase()}</strong> • ${r.date || r.timestamp.split('T')[0]}<br>
-          ${r.block ? 'Block: ' + r.block + '<br>' : ''}
-          ${r.product ? 'Product: ' + r.product + '<br>' : ''}
-          ${r.trapId ? 'Trap: ' + r.trapId + ' • Count: ' + r.count + '<br>' : ''}
-          ${r.quantity ? 'Qty: ' + r.quantity + '<br>' : ''}
-          ${r.litres ? 'Litres: ' + r.litres + '<br>' : ''}
+          <strong>${escHtml(String(r.type || '').toUpperCase())}</strong> • ${escHtml(r.date || String(r.timestamp || '').split('T')[0])}
+          ${r._synced ? '<span class="sync-tag ok">✓ In the Sheet</span>' : '<span class="sync-tag wait">⏳ Waiting to sync</span>'}<br>
+          ${r.block ? 'Block: ' + escHtml(r.block) + '<br>' : ''}
+          ${r.product ? 'Product: ' + escHtml(r.product) + '<br>' : ''}
+          ${r.trapId ? 'Trap: ' + escHtml(r.trapId) + ' • Count: ' + escHtml(r.count) + '<br>' : ''}
+          ${r.quantity ? 'Qty: ' + escHtml(r.quantity) + '<br>' : ''}
+          ${r.litres ? 'Litres: ' + escHtml(r.litres) + '<br>' : ''}
           <small style="color:#666;">Saved ${new Date(r.timestamp).toLocaleString()}</small>
         </div>
       `).join('');
     }
 
-    function exportData() {
-      const records = JSON.parse(localStorage.getItem('kinaginRecords') || '[]');
+    async function exportData() {
+      const records = (await Store.all()).map(function (r) {
+        const copy = {};
+        Object.keys(r).forEach(function (k) { if (k.charAt(0) !== '_') copy[k] = r[k]; });
+        copy.synced = !!r._synced;
+        return copy;
+      });
       const blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1499,9 +1806,13 @@
       URL.revokeObjectURL(url);
     }
 
-    function clearAllData() {
+    async function clearAllData() {
+      const records = await Store.all();
+      const unsent = records.filter(function (r) { return !r._synced; }).length;
+      if (unsent && !confirm('WARNING: ' + unsent + ' record(s) have NOT been sent to the Google Sheet yet. Deleting now will lose them forever. Delete anyway?')) return;
       if (confirm('Delete all saved records on this phone? This cannot be undone.')) {
-        localStorage.removeItem('kinaginRecords');
+        await Store.clear();
+        updateSyncStatus();
         showRecords();
       }
     }
@@ -1575,7 +1886,15 @@
     }
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        window.__swReg = reg;
+        reg.update().catch(function () {});
+      }).catch(function () {});
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        // a newer version took over; offer a reload instead of yanking a half-filled form
+        if (hadController) document.getElementById('updateBar').style.display = 'block';
+      });
     }
   </script>
 </body>
