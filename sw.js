@@ -14,6 +14,7 @@ const SHELL = [
   './apple-touch-icon.png'
 ];
 
+
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
