@@ -19,6 +19,17 @@ Freshcare registers and logs (🔒 = needs an admin's name + PIN, see “PIN acc
 - 🔒 Training Register
 - Visitor Sign-in (open to everyone)
 
+## Employee names
+The name dropdowns on every form (Applicator, Operator, Recorded by, Calibrated by, Done by, Responsible person, Verified by, Host, Record completed by, and the Picker / crew and Trainee suggestions) come from an **Employees** tab in the Sheet. There is one shared list for all of those fields.
+
+The Apps Script creates the tab if it is missing (or run `ensureEmployeesSheet` from the editor) and fills it once with the current names. Columns are `Name` and `Active`:
+- Edit a name in place (for example changing “John S” to the full surname). Phones pick up the new list the next time the app is opened with signal (also when it comes online or you return to it).
+- `Active`: leave blank or `yes` for a current person; `no` hides them from the dropdowns. Names already saved on existing records are not changed.
+- Until a phone has fetched the tab, it uses the built-in list so the forms still work offline. After that, the cached list is used offline too.
+- If you set `KINAGIN_TOKEN`, the employee list needs the sync key, the same as the Users tab.
+
+The PIN name picker still comes from the **Users** tab, not this list.
+
 ## PIN access (Chemical Stock, Calibration, Maintenance, Corrective Actions, Training)
 Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol) and Visitor Sign-in stay open to everyone. The five registers above show a 🔒 and need an authorised person's name and PIN to open and to submit.
 
@@ -56,6 +67,12 @@ Optional sync key: in the Apps Script editor open Project Settings → Script Pr
 
 ## Changelog
 
+### Editable employee names (cache `kinagin-v12`, Apps Script version 4)
+- New **Employees** tab (`Name`, `Active`) is the source of the name dropdowns on every form. Edit a name there and every phone updates the next time the app is opened with signal.
+- The tab is created and filled with the current list the first time it is needed (or run `ensureEmployeesSheet` from the Apps Script editor).
+- Phones keep a copy of the list so dropdowns still work offline. Until a phone has fetched the tab, it uses the built-in list.
+- After merging: paste the new `GoogleAppsScript.js` into Apps Script, then **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**. Open the app once with signal on each phone (close it fully and reopen so `kinagin-v12` loads).
+
 ### PIN access for the Freshcare registers (cache `kinagin-v11`, Apps Script version 3)
 - Name + PIN needed to open and submit Chemical Stock, Calibration, Maintenance & Cleaning, Corrective Actions and Training Register. Visitor Sign-in stays open.
 - New **Users** tab, **Authorised By** column, `?action=users` endpoint and server-side check (see “PIN access”).
@@ -66,7 +83,7 @@ Every record
 - Required **Record completed by** on every form (FSQ5 2.02). It fills in from the operator name and remembers the last name used.
 - Each record gets a record ID (`KF-SPRAY-…`), business name, form version and the phone's local save time.
 - Default dates now use the phone's local date. Before, records saved before 10 am Queensland time defaulted to yesterday's date.
-- Staff names come from one list in the code (`PEOPLE`) instead of seven copies.
+- Staff names come from the **Employees** tab in the Sheet (with a built-in fallback list in the app).
 
 Records security (FSQ5 2.04)
 - Records are queued on the phone and retried when the phone comes back online, when the app is reopened, and every 2 minutes while anything is waiting. Each record shows whether it is confirmed in the Google Sheet.

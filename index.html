@@ -1181,6 +1181,9 @@
     const PIN_DELAY_MS = 30 * 1000;       // delay after too many wrong PINs
     const USERS_KEY = 'kinaginUsers';
     const PIN_FAIL_KEY = 'kinaginPinFails';
+    const EMPLOYEES_KEY = 'kinaginEmployees';
+    // Fallback used until the Employees tab has been fetched (and if a fetch never succeeds).
+    // Keep in step with SEED_EMPLOYEES in GoogleAppsScript.js.
     const PEOPLE = ['Anthony Abednico', 'Asinate Koyamaibole', 'Bill Atyson', 'Bride Bill', 'Chris Coetzee', 'Fabian Young', 'James Ruben', 'Jason Halo', 'Jeffrey Zhou', 'Jialiang Ge', 'Joanna J', 'John S', 'Jolly L', 'Julian Walsae', 'Ken Liang', 'Lingda Wei', 'Maurice Joel', 'Michael Willie', 'Philimon Bakon', 'Sheng Wei', 'Steven Si', 'Wayne Taylor', 'Yiling Liu', 'Yuxiu Tang'];
     const TYPE_LABELS = {
       spray: 'Spray', insect: 'Insect report', irrigation: 'Irrigation', fertigation: 'Fertiliser',
@@ -1234,28 +1237,51 @@
       });
     }
 
+    function loadEmployees() {
+      try {
+        const data = JSON.parse(localStorage.getItem(EMPLOYEES_KEY) || 'null');
+        if (data && Array.isArray(data.employees) && data.employees.length) return data.employees;
+      } catch (e) {}
+      return null;
+    }
+
+    // Cached Employees-tab names when a list has been fetched; otherwise the built-in fallback.
+    function getPeople() {
+      const cached = loadEmployees();
+      return cached && cached.length ? cached : PEOPLE;
+    }
+
     function fillPeople() {
+      const names = getPeople();
       document.querySelectorAll('select.people').forEach(function (select) {
-        if (select.dataset.filled) return;
-        select.dataset.filled = '1';
+        const previous = select.value;
         const placeholder = select.dataset.placeholder || 'Select name';
-        select.innerHTML = '<option value="">' + esc(placeholder) + '</option>' +
-          PEOPLE.map(function (name) { return '<option>' + esc(name) + '</option>'; }).join('');
+        let html = '<option value="">' + esc(placeholder) + '</option>' +
+          names.map(function (name) { return '<option>' + esc(name) + '</option>'; }).join('');
+        // Keep a name already chosen on an open form even if it was removed from the list
+        if (previous && names.indexOf(previous) === -1) {
+          html += '<option>' + esc(previous) + '</option>';
+        }
+        select.innerHTML = html;
+        if (previous) select.value = previous;
+        select.dataset.filled = '1';
       });
-      if (!document.getElementById('peopleList')) {
-        const list = document.createElement('datalist');
+      let list = document.getElementById('peopleList');
+      if (!list) {
+        list = document.createElement('datalist');
         list.id = 'peopleList';
-        list.innerHTML = PEOPLE.map(function (name) { return '<option value="' + esc(name) + '">'; }).join('');
         document.body.appendChild(list);
       }
+      list.innerHTML = names.map(function (name) { return '<option value="' + esc(name) + '">'; }).join('');
       restoreCompletedBy(document);
     }
 
     function restoreCompletedBy(scope) {
       const last = localStorage.getItem('kinaginLastCompletedBy') || '';
       if (!last) return;
+      const names = getPeople();
       (scope || document).querySelectorAll('select.completed-by').forEach(function (select) {
-        if (!select.value && PEOPLE.indexOf(last) !== -1) select.value = last;
+        if (!select.value && names.indexOf(last) !== -1) select.value = last;
       });
     }
 
@@ -2090,6 +2116,44 @@
       }
     }
 
+    // Downloads the Employees tab and keeps it so dropdowns work offline.
+    // A failed download keeps the list already on the phone. Until a list has been
+    // fetched, fillPeople() uses the built-in PEOPLE fallback.
+    let employeesRefreshing = false;
+    async function refreshEmployees() {
+      const url = getSyncUrl();
+      if (!url || employeesRefreshing) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      employeesRefreshing = true;
+      try {
+        const token = getSyncToken();
+        const query = 'action=employees' + (token ? '&token=' + encodeURIComponent(token) : '');
+        let data = null;
+        try {
+          const res = await fetch(url + (url.indexOf('?') === -1 ? '?' : '&') + query);
+          data = JSON.parse(await res.text());
+        } catch (e) {
+          try { data = await jsonp(url, token ? { action: 'employees', token: token } : { action: 'employees' }, 10000); } catch (e2) { data = null; }
+        }
+        if (data && data.status === 'ok' && Array.isArray(data.employees)) {
+          const seen = {};
+          const employees = [];
+          data.employees.forEach(function (n) {
+            const name = String(n || '').trim();
+            if (!name) return;
+            const key = name.toLowerCase();
+            if (seen[key]) return;
+            seen[key] = true;
+            employees.push(name);
+          });
+          try { localStorage.setItem(EMPLOYEES_KEY, JSON.stringify({ url: url, employees: employees, fetchedAt: Date.now() })); } catch (e) {}
+          fillPeople();
+        }
+      } finally {
+        employeesRefreshing = false;
+      }
+    }
+
     function showToast(text) {
       const el = document.getElementById('pinToast');
       el.textContent = text;
@@ -2279,9 +2343,10 @@
     }
     markLockedTiles();
     refreshUsers();
-    window.addEventListener('online', function () { refreshUsers(); });
+    refreshEmployees();
+    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); });
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); }
+      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); }
     });
 
     // ---- Sync: every record is kept on the phone and retried until the sheet confirms it ----
@@ -2900,7 +2965,11 @@
     addHarvestBin();
     refreshSyncBanner();
     setTimeout(function () { syncPending(); }, 1500);
-    window.kinaginFarmConfigReady.then(function () { syncPending(); });
+    window.kinaginFarmConfigReady.then(function () {
+      syncPending();
+      refreshUsers();
+      refreshEmployees();
+    });
 
     (function setupInstallCard() {
       const title = document.getElementById('installTitle');

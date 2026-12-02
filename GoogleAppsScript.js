@@ -22,11 +22,19 @@
  *    are rejected with code 'auth' (the phone keeps them and shows the error)
  *  - an 'Authorised By' column is added at the end of the locked tabs
  *
+ * Version 4 adds an editable Employees tab for the name dropdowns on every form:
+ *  - an 'Employees' tab (Name, Active) is created if it is missing or empty, and seeded
+ *    once with the names that were previously hardcoded in the app.
+ *  - GET ?action=employees returns the active names. The same optional sync key as
+ *    ?action=users is required when KINAGIN_TOKEN is set.
+ *  - ?ping=1 reports employees:true. Edit names in the Sheet; phones update the next
+ *    time they have signal with the app open.
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 3;
+var SCRIPT_VERSION = 4;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -49,6 +57,17 @@ var LOCKED_TYPES = ['chemical', 'calibration', 'maintenance', 'car', 'training']
 
 var USERS_SHEET = 'Users';
 var USERS_HEADERS = ['Name', 'PIN', 'Role', 'Active'];
+
+var EMPLOYEES_SHEET = 'Employees';
+var EMPLOYEES_HEADERS = ['Name', 'Active'];
+// Seeded once when the tab is missing or empty. Keep in step with PEOPLE in index.html.
+var SEED_EMPLOYEES = [
+  'Anthony Abednico', 'Asinate Koyamaibole', 'Bill Atyson', 'Bride Bill',
+  'Chris Coetzee', 'Fabian Young', 'James Ruben', 'Jason Halo', 'Jeffrey Zhou',
+  'Jialiang Ge', 'Joanna J', 'John S', 'Jolly L', 'Julian Walsae', 'Ken Liang',
+  'Lingda Wei', 'Maurice Joel', 'Michael Willie', 'Philimon Bakon', 'Sheng Wei',
+  'Steven Si', 'Wayne Taylor', 'Yiling Liu', 'Yuxiu Tang'
+];
 
 // Added to the end of every tab
 var COMMON_TAIL = ['Record ID', 'Completed By', 'Business', 'Form Version', 'Saved On Phone'];
@@ -147,6 +166,49 @@ function lockedType(type) {
 
 function normName(name) {
   return String(name === undefined || name === null ? '' : name).trim().toLowerCase();
+}
+
+/** Creates the Employees tab and seeds the current name list when it is missing or empty. Safe to run by hand from the editor. */
+function ensureEmployeesSheet(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(EMPLOYEES_SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(EMPLOYEES_SHEET);
+    sheet.appendRow(EMPLOYEES_HEADERS);
+    sheet.getRange(1, 1, 1, EMPLOYEES_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  if (sheet.getLastRow() < 2) {
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(EMPLOYEES_HEADERS);
+      sheet.getRange(1, 1, 1, EMPLOYEES_HEADERS.length).setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    }
+    SEED_EMPLOYEES.forEach(function (name) {
+      sheet.appendRow([name, 'yes']);
+    });
+  }
+  return sheet;
+}
+
+/** Active employee names from the Employees tab. Blank Active counts as active. */
+function readEmployees(ss) {
+  var sheet = ensureEmployeesSheet(ss);
+  if (sheet.getLastRow() < 2) return [];
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  var names = [];
+  var seen = {};
+  values.forEach(function (r) {
+    var name = String(r[0] === null || r[0] === undefined ? '' : r[0]).trim();
+    if (!name) return;
+    var activeText = String(r[1] === null || r[1] === undefined ? '' : r[1]).trim().toLowerCase();
+    if (['no', 'n', 'false', '0', 'inactive'].indexOf(activeText) !== -1) return;
+    var key = name.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    names.push(name);
+  });
+  return names;
 }
 
 /** Creates the Users tab with headings when it is missing. Safe to run by hand from the editor. */
@@ -470,8 +532,15 @@ function doGet(e) {
         var usersSs = SpreadsheetApp.getActiveSpreadsheet();
         result = { status: 'ok', version: SCRIPT_VERSION, salt: getPinSalt(), users: usersForPhone(usersSs) };
       }
+    } else if (params.action === 'employees') {
+      if (expected && String(params.token || '') !== String(expected)) {
+        result = { status: 'error', message: 'Sync key does not match.' };
+      } else {
+        var empSs = SpreadsheetApp.getActiveSpreadsheet();
+        result = { status: 'ok', version: SCRIPT_VERSION, employees: readEmployees(empSs) };
+      }
     } else if (params.ping) {
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: !!expected, pinUsers: true };
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: !!expected, pinUsers: true, employees: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (expected && String(params.token || '') !== String(expected)) {
