@@ -2,7 +2,7 @@
 // The app shell is precached and served cache-first so the app opens instantly
 // with no signal, then refreshes in the background.
 // Bump CACHE whenever any file below changes.
-const CACHE = 'kinagin-v10';
+const CACHE = 'kinagin-v11';
 const SHELL = [
   './',
   './index.html',
@@ -61,6 +61,23 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith((async function () {
+    // config.json must be network-first so phones pick up a new farm sync URL.
+    // A successful copy is kept only as an offline fallback; it is never served first when online.
+    if (url.pathname.endsWith('/config.json') || url.pathname.endsWith('config.json')) {
+      try {
+        const response = await fetch(request, { cache: 'no-store' });
+        if (response && response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          const cache = await caches.open(CACHE);
+          await cache.put(request, copy);
+        }
+        return response;
+      } catch (e) {
+        const cached = await caches.match(request, { ignoreSearch: true });
+        if (cached) return cached;
+        return Response.error();
+      }
+    }
     // Page loads (including start_url './' or './?source=pwa'): serve the cached shell straight away.
     if (request.mode === 'navigate') {
       const isReport = /report\.html$/.test(url.pathname);

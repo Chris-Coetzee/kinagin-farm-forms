@@ -1,0 +1,5 @@
+{
+  "_comment": "Farm sync address. To change it, paste the Google Apps Script Web App URL (the address ending in /exec) into SYNC_URL. Phones and report.html pick it up automatically. Leave SYNC_KEY empty unless you also want the optional KINAGIN_TOKEN baked in — this repository is public, so a key here is visible to anyone. After changing the Apps Script, redeploy with Deploy → Manage deployments → Edit → Version: New version → Deploy so this URL stays the same. If you do create a new deployment, update SYNC_URL here once; workers do not need to paste it on each phone.",
+  "SYNC_URL": "https://script.google.com/macros/s/AKfycbwzZQH1MNt6JW06En5Ukcu3vK0H3B1awU9LEOZkxjX62JLQMs5ihRXoaKNuCCZlHcrDwg/exec",
+  "SYNC_KEY": ""
+}
