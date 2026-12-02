@@ -59,6 +59,10 @@
     .home-heading { font-size: 0.95rem; color: #2d6a4f; margin: 10px 2px 0; }
     .sync-banner { background: #fff3cd; color: #6b5200; border-radius: 12px; padding: 14px 16px; font-size: 0.9rem; border-left: 5px solid #e0a800; }
     .sync-banner button { margin-top: 10px; }
+    #onlineBar { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; font-size: 0.8rem; }
+    #onlineDot { width: 8px; height: 8px; border-radius: 50%; background: #95d5b2; flex: none; }
+    #onlineBar.offline #onlineDot { background: #e63946; }
+    #updateBar { display: none; background: #1d3557; color: #fff; text-align: center; padding: 8px 12px; font-size: 0.85rem; cursor: pointer; }
     .whp-box { border-radius: 8px; padding: 12px; font-size: 0.9rem; background: #eef2ee; }
     .whp-box.ok { background: #d4edda; color: #155724; }
     .whp-box.caution { background: #fff3cd; color: #6b5200; }
@@ -76,7 +80,9 @@
     <button class="back-btn" id="backBtn" style="display:none;" onclick="showHome()">←</button>
     <h1>Kinagin Farm Forms</h1>
     <p>Field records for employees</p>
+    <div id="onlineBar"><span id="onlineDot"></span><span id="onlineText">Checking…</span></div>
   </header>
+  <div id="updateBar" onclick="location.reload()">A new version of the app is ready. Tap here to reload (finish any form first).</div>
 
   <div class="container">
     <div id="home" class="home-grid">
@@ -1654,7 +1660,7 @@
           const img = new Image();
           img.onerror = reject;
           img.onload = function () {
-            const sizes = [[900, 0.6], [640, 0.5], [480, 0.4], [360, 0.35]];
+            const sizes = [[1024, 0.7], [800, 0.6], [640, 0.5], [480, 0.4], [360, 0.35]];
             let dataUrl = '';
             for (let i = 0; i < sizes.length; i++) {
               const maxW = sizes[i][0];
@@ -1665,7 +1671,7 @@
               canvas.height = Math.max(1, Math.round(img.height * scale));
               canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
               dataUrl = canvas.toDataURL('image/jpeg', quality);
-              if (dataUrl.length < 42000) break;
+              if (dataUrl.length < 120000) break;
             }
             resolve(dataUrl);
           };
@@ -2474,8 +2480,33 @@
       });
     }
 
+    function updateOnlineStatus() {
+      const bar = document.getElementById('onlineBar');
+      const text = document.getElementById('onlineText');
+      if (!bar || !text) return;
+      const online = navigator.onLine !== false;
+      bar.classList.toggle('offline', !online);
+      text.textContent = online ? 'Online' : 'Offline – records stay on this phone until you have signal';
+    }
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') updateOnlineStatus();
+    });
+    updateOnlineStatus();
+
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        window.__swReg = reg;
+        reg.update().catch(function () {});
+      }).catch(function () {});
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (hadController) {
+          const bar = document.getElementById('updateBar');
+          if (bar) bar.style.display = 'block';
+        }
+      });
     }
   </script>
 </body>
