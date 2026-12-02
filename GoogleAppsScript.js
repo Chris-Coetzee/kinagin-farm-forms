@@ -10,8 +10,7 @@
  *  - a lock so two phones syncing at the same moment cannot interleave rows
  *  - new tabs: Chemical Stock, Calibration, Maintenance & Cleaning,
  *    Corrective Actions, Training Register, Visitor Log
- *  - optional sync key: set a Script Property called KINAGIN_TOKEN and enter the same
- *    key under Cloud Sync Settings on each phone (leave it unset to allow any phone)
+ *  - optional sync key (made REQUIRED in version 5, see below)
  *
  * Version 3 adds name + PIN access control for the Freshcare registers and logs:
  *  - a 'Users' tab (Name, PIN, Role, Active) is created if it is missing. Roles: admin or worker.
@@ -30,11 +29,24 @@
  *  - ?ping=1 reports employees:true. Edit names in the Sheet; phones update the next
  *    time they have signal with the app open.
  *
+ * Version 5 (FSQ5 records + Excel export):
+ *  - the sync key is REQUIRED. Set Project Settings > Script Properties > KINAGIN_TOKEN.
+ *    Without it every record and every data request is refused (code 'nokey'); a wrong
+ *    or missing key on a phone is refused with code 'key'. The phones keep those
+ *    records and resend them once the key is entered. ?ping=1 stays open (no data).
+ *  - new forms, each on its own tab, columns in the order of the official FSQ5 form:
+ *    Chemical Authorisation (S11), Bait Stations and Pest Sightings (S19), Complaints (M4),
+ *    Packing Record (P27), Process Monitoring (P26), Compost Treatment (S12 Treatment Record).
+ *  - extra FSQ5 columns on existing tabs (permit, equipment ID/location, exclusion period,
+ *    EHD/packing/release, CAR completion dates, slashing blocks) and a name + time
+ *    sign-off column on spray, fertiliser, harvest and training. Always added at the end.
+ *  - Chemical Authorisation and Complaints are locked forms (admin name + PIN).
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 4;
+var SCRIPT_VERSION = 5;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -48,12 +60,19 @@ var SHEET_NAMES = {
   'maintenance': 'Maintenance & Cleaning',
   'car': 'Corrective Actions',
   'training': 'Training Register',
-  'visitor': 'Visitor Log'
+  'visitor': 'Visitor Log',
+  'chemauth': 'Chemical Authorisation',
+  'bait': 'Bait Stations',
+  'pestsighting': 'Pest Sightings',
+  'complaint': 'Complaints',
+  'packing': 'Packing Record',
+  'process': 'Process Monitoring',
+  'compost': 'Compost Treatment'
 };
 
 // Forms that need an active admin's name + PIN. Keep in step with LOCKED_FORMS in index.html.
 // (These are the form types, not the tab names.)
-var LOCKED_TYPES = ['chemical', 'calibration', 'maintenance', 'car', 'training'];
+var LOCKED_TYPES = ['chemical', 'calibration', 'maintenance', 'car', 'training', 'chemauth', 'complaint'];
 
 var USERS_SHEET = 'Users';
 var USERS_HEADERS = ['Name', 'PIN', 'Role', 'Active'];
@@ -72,6 +91,96 @@ var SEED_EMPLOYEES = [
 // Added to the end of every tab
 var COMMON_TAIL = ['Record ID', 'Completed By', 'Business', 'Form Version', 'Saved On Phone'];
 
+// Version 5 columns: [Sheet heading, record field]. For the original tabs these come after
+// the existing columns (so they are appended at the end of a tab that already exists).
+// For the new tabs they ARE the columns, in the order of the official FSQ5 form.
+var V5_FIELDS = {
+  spray: [['Operator Sign-off', 'signOff']],
+  fertigation: [['Exclusion Period (days)', 'exclusionPeriod'], ['Operator Sign-off', 'signOff']],
+  harvest: [['Earliest Harvest Date (EHD)', 'ehd'], ['Packing Date', 'packingDate'],
+    ['Inspected and Approved for Release', 'releaseApproved'], ['Released By', 'releasedBy'], ['Release Date', 'releaseDate'],
+    ['Recorder Sign-off', 'signOff']],
+  chemical: [['Permit No.', 'permitNo'], ['Permit Expiry', 'permitExpiry'], ['Container Size', 'containerSize']],
+  calibration: [['Equipment ID', 'equipmentId'], ['Equipment Location', 'equipmentLocation']],
+  maintenance: [['Blocks', 'blocks'], ['Crop', 'crop']],
+  car: [['Short-term Fix Completed', 'shortFixDone'], ['Long-term Fix Responsible', 'longFixResponsible'], ['Long-term Fix Completed', 'longFixDone']],
+  training: [['Trainee Sign-off', 'signOff']],
+  // S11 Chemical Authorisation Record
+  chemauth: [['Authorised Person', 'authorisedPerson'], ['Storage (Y/N)', 'authStorage'], ['Handling (Y/N)', 'authHandling'],
+    ['Application (Y/N)', 'authApplication'], ['Disposal (Y/N)', 'authDisposal'], ["Supervisor's Signature", 'supervisorSignOff'],
+    ['Date', 'date'], ['Person Responsible For Chemicals', 'responsiblePerson']],
+  // S19 Bait Station Record
+  bait: [['Date', 'date'], ['Area / Bait Station', 'areaStation'], ['Result', 'result'], ['Action Taken', 'actionTaken'], ['Checked By', 'checkedBy']],
+  // S19 Pest Sighting Record
+  pestsighting: [['Date', 'date'], ['Location of Sighting', 'location'], ['Pest Sighted / Activity', 'pest'],
+    ['Name of Person Reporting', 'reportedBy'], ['Action Taken', 'actionTaken'], ['Completed By', 'completedBy']],
+  // M4 Complaint Record (sections 1-5)
+  complaint: [['Complaint Number', 'complaintNo'], ['Date and Time Received', 'receivedAt'], ['Received By', 'receivedBy'],
+    ['How Received', 'howReceived'], ['Customer / Complainant', 'customer'], ['Contact Details', 'contact'],
+    ['Produce / Variety', 'produce'], ['Batch, Lot or Date Code', 'lotCode'], ['Date Supplied', 'dateSupplied'],
+    ['Quantity Affected', 'quantityAffected'], ['Complaint Type', 'complaintType'], ['Immediate Risk?', 'immediateRisk'],
+    ['Details of Feedback or Complaint', 'details'],
+    ['Person Investigating', 'investigator'], ['Investigation Started', 'investigationStarted'],
+    ['Customer Requirements Checked?', 'requirementsChecked'], ['Food-safety Risk Identified?', 'riskIdentified'],
+    ['What Was Checked', 'whatChecked'], ['What Was Found', 'findings'], ['Other Produce or Customer Affected?', 'otherAffected'],
+    ['Happened Before?', 'happenedBefore'],
+    ['Action Required?', 'actionRequired'], ['CAR Required?', 'carRequired'], ['CAR Number', 'carNumber'],
+    ['Person Responsible', 'actionResponsible'], ['Immediate Action Taken', 'immediateAction'],
+    ['Further Action to Prevent Recurrence', 'furtherAction'], ['Action Due Date', 'actionDue'],
+    ['Action Completed Date', 'actionCompleted'], ['Effectiveness Checked By', 'effectivenessBy'], ['Date Checked', 'effectivenessDate'],
+    ['Response Provided By', 'responseBy'], ['Response Date', 'responseDate'], ['How Customer Was Advised', 'responseHow'],
+    ['Customer Accepted Response?', 'responseAccepted'], ['Response Provided to Customer', 'responseText'],
+    ['Complaint Status', 'status'], ['Closed By', 'closedBy'], ['Date Closed', 'dateClosed'],
+    ['Evidence / Record Location', 'evidenceLocation'],
+    ['Included in Complaint Review?', 'inReview'], ['Review Date', 'reviewDate'], ['Recurring Issue Identified?', 'recurring'],
+    ['Further Action / CAR Reference', 'reviewAction'], ['Date', 'date']],
+  // P27 Packing Record
+  packing: [['Packing Date', 'date'], ['Pack Type', 'packType'], ['Packaging Material', 'packagingMaterial'],
+    ['Supplier Business Name', 'supplier'], ['Receival Date', 'receivalDate'], ['Batch ID Code', 'batchId'],
+    ['Quantity / Units', 'quantity'], ['Customer and/or Destination', 'destination'], ['Dispatch Date', 'dispatchDate'],
+    ['Completed By', 'completedBy']],
+  // P26 Process Monitoring Record (session details, chemical details, monitoring record)
+  process: [['Date', 'date'], ['Equipment', 'equipment'], ['Line', 'line'],
+    ['Chemical Name', 'chemicalName'], ['Tank Size', 'tankSize'], ['Tank Mixing Rate', 'mixingRate'],
+    ['Chemical Batch / DOM', 'chemicalBatch'], ['WHP', 'whp'], ['Application Method', 'applicationMethod'],
+    ['Start Time', 'startTime'], ['Finish Time', 'finishTime'], ['Product Treated', 'productTreated'],
+    ['Rate of Application', 'rate'], ['Quantity Applied', 'quantityApplied'], ['Contact Time (secs)', 'contactTime'],
+    ['Monitoring Results', 'monitoringResults'], ['Process Adjustments', 'adjustments'], ['Name of Worker', 'worker']],
+  // S12 Fertilisers and Soil Additives Treatment Record (batch header, monitoring log, verification)
+  compost: [['Entry Type', 'entryType'], ['Treatment Site / Pile ID', 'site'], ['Batch ID', 'batchId'],
+    ['Estimated Batch Quantity', 'batchQuantity'], ['Treatment Start Date', 'startDate'], ['Treatment End Date', 'endDate'],
+    ['Composition and Feedstock Sources', 'composition'], ['Treatment Method and Process Reference', 'method'],
+    ['Process Limits and Monitoring Schedule', 'limits'], ['Person Responsible for Treatment', 'responsible'],
+    ['Date', 'date'], ['Time', 'time'], ['Cycle / Stage', 'stage'], ['Monitoring Point', 'point'],
+    ['Temperature (°C)', 'temperature'], ['Turn / Process Action', 'action'],
+    ['Other Readings, Deviations and Actions', 'otherReadings'], ['Operator', 'operator'],
+    ['Process Limits Met? Evidence Checked', 'limitsMet'], ['Deviations, Corrective Actions and Outcome', 'deviations'],
+    ['Lab, Sampling Date and Report Reference', 'labReference'], ['E. coli (cfu/g)', 'ecoli'],
+    ['Salmonella (per 25 g)', 'salmonella'], ['Batch Decision and Conditions', 'decision'],
+    ['Reviewed By', 'reviewedBy'], ['Review Date', 'reviewDate']]
+};
+var V5_NEW_TYPES = ['chemauth', 'bait', 'pestsighting', 'complaint', 'packing', 'process', 'compost'];
+
+// Version 5: the sync key is required. Returns null when the key is right, else an error object.
+function keyProblem(provided) {
+  var expected = PropertiesService.getScriptProperties().getProperty('KINAGIN_TOKEN');
+  if (!expected) {
+    return { status: 'error', code: 'nokey', message: 'The Google Sheet has no sync key yet. The farm admin must add the KINAGIN_TOKEN script property and redeploy.' };
+  }
+  if (!sameText(String(provided || ''), String(expected))) {
+    return { status: 'error', code: 'key', message: 'Sync key missing or wrong. Enter the farm sync key in Cloud Sync Settings.' };
+  }
+  return null;
+}
+
+// Compares every character so the time taken does not reveal how much of the key matched.
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 function jsonOut(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -82,9 +191,11 @@ function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
 
-    var expected = PropertiesService.getScriptProperties().getProperty('KINAGIN_TOKEN');
-    if (expected && String(data.token || '') !== String(expected)) {
-      return jsonOut({ status: 'error', message: 'Sync key does not match. Check Cloud Sync Settings on the phone.' });
+    var badKey = keyProblem(data.token);
+    if (badKey) {
+      badKey.id = data.id;
+      badKey.version = SCRIPT_VERSION;
+      return jsonOut(badKey);
     }
     delete data.token;
     var authHash = String(data.authHash || '');
@@ -379,9 +490,16 @@ function getHeadersForType(type) {
       base = ['Timestamp', 'Date', 'Visitor', 'Company', 'Purpose', 'Time In', 'Time Out', 'Health Declaration', 'Hygiene Briefing', 'Host', 'Notes'];
       break;
     default:
+      if (V5_NEW_TYPES.indexOf(type) !== -1) {
+        base = ['Timestamp'];
+        break;
+      }
       return ['Timestamp', 'Type', 'Data'].concat(COMMON_TAIL);
   }
-  return base.concat(COMMON_TAIL, lockedType(type) ? ['Authorised By'] : []);
+  (V5_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
+  if (V5_NEW_TYPES.indexOf(type) !== -1 && base.indexOf('Notes') === -1) base.push('Notes');
+  var tail = COMMON_TAIL.filter(function (h) { return base.indexOf(h) === -1; });
+  return base.concat(tail, lockedType(type) ? ['Authorised By'] : []);
 }
 
 function buildValueMap(data, type) {
@@ -503,8 +621,9 @@ function buildValueMap(data, type) {
       });
       break;
     default:
-      add({ 'Type': type, 'Data': JSON.stringify(data) });
+      if (V5_NEW_TYPES.indexOf(type) === -1) add({ 'Type': type, 'Data': JSON.stringify(data) });
   }
+  (V5_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   return map;
 }
 
@@ -526,25 +645,28 @@ function doGet(e) {
     var expected = PropertiesService.getScriptProperties().getProperty('KINAGIN_TOKEN');
     var result;
     if (params.action === 'users') {
-      if (expected && String(params.token || '') !== String(expected)) {
-        result = { status: 'error', message: 'Sync key does not match.' };
+      var badUsersKey = keyProblem(params.token);
+      if (badUsersKey) {
+        result = badUsersKey;
       } else {
         var usersSs = SpreadsheetApp.getActiveSpreadsheet();
         result = { status: 'ok', version: SCRIPT_VERSION, salt: getPinSalt(), users: usersForPhone(usersSs) };
       }
     } else if (params.action === 'employees') {
-      if (expected && String(params.token || '') !== String(expected)) {
-        result = { status: 'error', message: 'Sync key does not match.' };
+      var badEmpKey = keyProblem(params.token);
+      if (badEmpKey) {
+        result = badEmpKey;
       } else {
         var empSs = SpreadsheetApp.getActiveSpreadsheet();
         result = { status: 'ok', version: SCRIPT_VERSION, employees: readEmployees(empSs) };
       }
     } else if (params.ping) {
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: !!expected, pinUsers: true, employees: true };
+      // Open on purpose (no data): lets a phone check the address and the script version.
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
-    } else if (expected && String(params.token || '') !== String(expected)) {
-      result = { status: 'error', message: 'Sync key does not match.' };
+    } else if (keyProblem(params.token)) {
+      result = keyProblem(params.token);
     } else {
       var ss = SpreadsheetApp.getActiveSpreadsheet();
       var sheet = ss.getSheetByName(SHEET_NAMES[type]);
