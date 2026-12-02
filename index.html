@@ -54,6 +54,8 @@
     @media (max-width: 480px) { .container { padding: 12px; } }
 
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .form-section { margin: 18px 0 8px; font-size: 1rem; color: #2d5a27; border-bottom: 1px solid #d8e4d2; padding-bottom: 4px; }
+    .signoff-box { background: #f3f8f0; border: 1px solid #cfe0c6; border-radius: 8px; padding: 10px; }
     .row2 .field { margin-bottom: 16px; }
     .repeat-row .row2 input, .repeat-row .row2 select { margin-bottom: 8px; }
     .home-heading { font-size: 0.95rem; color: #2d6a4f; margin: 10px 2px 0; }
@@ -133,10 +135,27 @@
         <h2>Diesel &amp; Petrol</h2>
         <p>Fuel usage by equipment</p>
       </div>
+      <div class="form-card" onclick="openForm('compost')">
+        <h2>Compost Treatment</h2>
+        <p>Compost batches, temperatures and turning</p>
+      </div>
+      <h3 class="home-heading">Packing shed</h3>
+      <div class="form-card" onclick="openForm('packing')">
+        <h2>Packing Record</h2>
+        <p>Packaging used, batch, customer and dispatch</p>
+      </div>
+      <div class="form-card" onclick="openForm('process')">
+        <h2>Process Monitoring</h2>
+        <p>Checks during a packing session</p>
+      </div>
       <h3 class="home-heading">Freshcare registers and logs</h3>
       <div class="form-card" onclick="openForm('chemical')">
         <h2>Chemical Stock</h2>
         <p>Chemicals received, used, disposed or counted</p>
+      </div>
+      <div class="form-card" onclick="openForm('chemauth')">
+        <h2>Chemical Authorisation</h2>
+        <p>Who may store, handle, apply and dispose of chemicals</p>
       </div>
       <div class="form-card" onclick="openForm('calibration')">
         <h2>Calibration</h2>
@@ -147,8 +166,20 @@
         <p>Repairs, servicing and cleaning records</p>
       </div>
       <div class="form-card" onclick="openForm('car')">
-        <h2>Corrective Actions &amp; Complaints</h2>
+        <h2>Corrective Actions</h2>
         <p>Problems found, root cause and fixes</p>
+      </div>
+      <div class="form-card" onclick="openForm('complaint')">
+        <h2>Complaints</h2>
+        <p>Customer feedback, investigation and response</p>
+      </div>
+      <div class="form-card" onclick="openForm('bait')">
+        <h2>Bait Station Check</h2>
+        <p>Rodent bait station results</p>
+      </div>
+      <div class="form-card" onclick="openForm('pestsighting')">
+        <h2>Pest Sighting</h2>
+        <p>Animals or vermin seen near produce</p>
       </div>
       <div class="form-card" onclick="openForm('training')">
         <h2>Training Register</h2>
@@ -176,8 +207,10 @@
         <input type="url" id="syncUrl" placeholder="Paste the Web App URL here" value="">
       </div>
       <div class="field">
-        <label>Sync key (optional)</label>
-        <input type="text" id="syncToken" placeholder="Only if a KINAGIN_TOKEN is set in the Apps Script" autocomplete="off">
+        <label>Farm sync key (required)</label>
+        <input type="password" id="syncToken" placeholder="Ask the farm admin for the sync key" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="checkline" style="margin-top:6px;"><input type="checkbox" id="syncTokenShow" onchange="document.getElementById('syncToken').type = this.checked ? 'text' : 'password'"> Show key</label>
+        <p class="note">The Google Sheet only accepts records that carry this key. It is kept on this phone only (never in the app code).</p>
       </div>
       <p style="font-size:0.85rem; color:#666; margin-bottom:8px;">
         Every record is kept on this phone and sent to the Google Sheet when the phone has signal. Records that could not be sent are retried automatically.
@@ -256,6 +289,7 @@
           <div id="driftDetailsBox" style="display:none;"><textarea name="driftDetails" id="driftDetails" placeholder="What happened, where it drifted, and what was done"></textarea></div>
         </div>
         <div class="field"><label>Applicator Name</label><select name="applicator" class="people" required></select></div>
+        <div class="field signoff-box" data-signer="applicator"><label class="checkline"><input type="checkbox" name="signOffConfirm" value="Yes" required> Applicator confirms this spray record is correct</label><p class="note">Saved with the applicator's name and the time on this phone. This is the signature on the Freshcare record.</p></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <div class="field"><label>Photo (optional)</label><input type="file" name="photo" accept="image/*" capture="environment" onchange="previewPhoto(this, 'sprayPreview')"></div>
         <img id="sprayPreview" class="photo-preview" style="display:none;">
@@ -595,6 +629,16 @@
           <div class="field"><label>Rate unit</label><select name="rateUnit" required><option value="">Unit</option><option>kg/ha</option><option>g/ha</option><option>L/ha</option><option>mL/ha</option><option>kg/block</option><option>L/block</option><option>kg/tree</option><option>g/tree</option><option>L/1000 L</option></select></div>
         </div>
         <div class="field"><label>Total quantity applied (optional)</label><input type="text" name="quantityApplied" placeholder="e.g. 200 kg, 40 L"></div>
+        <div class="field"><label>Exclusion period (days before harvest)</label>
+          <select name="exclusionPeriod" id="fertExclusion">
+            <option value="">Not applicable (inorganic fertiliser)</option>
+            <option>45</option>
+            <option>80</option>
+            <option>90</option>
+            <option>180</option>
+          </select>
+          <p class="note">Needed for manure, compost and other untreated or treated organic soil additives (S12 risk assessment).</p>
+        </div>
         <div class="field"><label>Equipment (optional)</label><input type="text" name="equipmentUsed" placeholder="e.g. fertigation injector 1, spreader"></div>
         <div id="fertWindBox" style="display:none;">
           <div class="row2">
@@ -605,6 +649,7 @@
         <div class="field"><label>Operator</label>
           <select name="operator" class="people" required></select>
         </div>
+        <div class="field signoff-box" data-signer="operator"><label class="checkline"><input type="checkbox" name="signOffConfirm" value="Yes" required> Operator confirms this fertiliser record is correct</label><p class="note">Saved with the operator's name and the time on this phone. This is the signature on the Freshcare record.</p></div>
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Fertiliser Record</button>
@@ -785,9 +830,30 @@
             <input type="text" name="whpOverrideReason" id="whpOverrideReason" placeholder="Reason and supervisor name">
           </div>
         </div>
+        <div class="field"><label>Earliest harvest date (EHD) for this block</label>
+          <input type="text" id="harvestEhdView" readonly placeholder="Worked out from the spray records">
+          <input type="hidden" name="ehd" id="harvestEhd">
+        </div>
+        <div class="field"><label>Packing date (if packed on a different day)</label><input type="date" name="packingDate" data-nodefault="1"></div>
+        <div class="field"><label>Product release</label>
+          <select name="releaseApproved" id="harvestRelease" onchange="harvestReleaseChanged()">
+            <option value="">Not released yet</option>
+            <option>Yes</option>
+            <option>No – held</option>
+          </select>
+          <p class="note">Inspected and approved for release (FSQ5 P26).</p>
+        </div>
+        <div id="harvestReleaseBox" style="display:none;">
+          <div class="row2">
+            <div class="field"><label>Released by</label><select name="releasedBy" id="harvestReleasedBy" class="people"></select></div>
+            <div class="field"><label>Release date</label><input type="date" name="releaseDate" id="harvestReleaseDate" data-nodefault="1"></div>
+          </div>
+        </div>
         <div class="field"><label>Recorded By</label>
           <select name="recorder" class="people" required></select>
         </div>
+        <div class="field signoff-box" data-signer="recorder"><label class="checkline"><input type="checkbox" name="signOffConfirm" value="Yes" required> Recorder confirms this harvest record is correct</label><p class="note">Saved with the person recording's name and the time on this phone. This is the signature on the Freshcare record.</p></div>
+
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Harvest Record</button>
@@ -916,13 +982,18 @@
           </select>
         </div>
         <div class="field"><label>Product</label><input type="text" name="product" required></div>
-        <div class="field"><label>APVMA registration or permit no. (optional)</label><input type="text" name="apvma"></div>
+        <div class="field"><label>APVMA registration no. (optional)</label><input type="text" name="apvma"></div>
+        <div class="row2">
+          <div class="field"><label>Permit no. (if used under a permit)</label><input type="text" name="permitNo"></div>
+          <div class="field"><label>Permit expiry date</label><input type="date" name="permitExpiry" data-nodefault="1"></div>
+        </div>
         <div class="field"><label>Batch number</label><input type="text" name="batch" required></div>
         <div class="field"><label>Expiry date (optional)</label><input type="date" name="expiry" data-nodefault="1"></div>
         <div class="row2">
           <div class="field"><label>Quantity</label><input type="number" name="quantity" min="0" step="any" inputmode="decimal" required></div>
           <div class="field"><label>Unit</label><select name="unit" required><option value="">Unit</option><option>L</option><option>mL</option><option>kg</option><option>g</option><option>drums</option><option>units</option></select></div>
         </div>
+        <div class="field"><label>Container size (optional)</label><input type="text" name="containerSize" placeholder="e.g. 4 x 20 L drums"></div>
         <div id="chemReceivedBox" style="display:none;">
           <div class="field"><label>Supplier</label><input type="text" name="supplier" id="chemSupplier"></div>
           <div class="field"><label>Invoice or docket no. (optional)</label><input type="text" name="invoice"></div>
@@ -967,6 +1038,10 @@
             <option>Other</option>
           </select>
         </div>
+        <div class="row2">
+          <div class="field"><label>Equipment ID (optional)</label><input type="text" name="equipmentId" placeholder="e.g. serial or fleet no."></div>
+          <div class="field"><label>Equipment location</label><input type="text" name="equipmentLocation" required placeholder="e.g. machinery shed"></div>
+        </div>
         <div class="field"><label>Method</label><input type="text" name="method" required placeholder="e.g. timed nozzle catch test, known-weight check"></div>
         <div class="row2">
           <div class="field"><label>Target output</label><input type="number" name="targetOutput" step="any" inputmode="decimal"></div>
@@ -1005,15 +1080,20 @@
       <form onsubmit="return saveForm(event, 'maintenance')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Activity</label>
-          <select name="activity" required>
+          <select name="activity" id="maintActivity" required onchange="maintActivityChanged()">
             <option value="">Select</option>
             <option>Preventive maintenance / service</option>
             <option>Repair</option>
             <option>Cleaning / sanitising</option>
             <option>Deep clean</option>
+            <option>Slashing / mowing</option>
           </select>
         </div>
-        <div class="field"><label>Equipment or area</label><input type="text" name="equipmentArea" required placeholder="e.g. harvester 2, chemical shed, bins"></div>
+        <div id="maintBlocksBox" class="field" style="display:none;"><label>Blocks slashed or mowed (tick all)</label>
+          <div id="maintenanceBlocks" class="block-picker"></div>
+          <p id="maintCropNote" class="note"></p>
+        </div>
+        <div class="field"><label id="maintAreaLabel">Equipment or area</label><input type="text" name="equipmentArea" id="maintArea" required placeholder="e.g. harvester 2, chemical shed, bins"></div>
         <div class="field"><label>What was done</label><textarea name="details" required></textarea></div>
         <div class="field"><label>Cleaning chemicals or lubricants used (optional)</label><input type="text" name="chemicalsUsed"></div>
         <div class="field"><label class="checkline"><input type="checkbox" name="toolsAccounted" value="Yes" required> All tools and parts accounted for</label></div>
@@ -1052,8 +1132,11 @@
           </select>
         </div>
         <div class="field"><label>Short-term fix (what was done now)</label><textarea name="shortFix" required></textarea></div>
+        <div class="field"><label>Responsible person (short-term fix)</label><select name="responsible" class="people" required></select></div>
+        <div class="field"><label>Short-term fix completed on (optional)</label><input type="date" name="shortFixDone" data-nodefault="1"></div>
         <div class="field"><label>Long-term fix (to stop it happening again)</label><textarea name="longFix"></textarea></div>
-        <div class="field"><label>Responsible person</label><select name="responsible" class="people" required></select></div>
+        <div class="field"><label>Responsible person (long-term fix)</label><select name="longFixResponsible" class="people" data-placeholder="Same as above / not set"></select></div>
+        <div class="field"><label>Long-term fix completed on (optional)</label><input type="date" name="longFixDone" data-nodefault="1"></div>
         <div class="field"><label>Due date (optional)</label><input type="date" name="dueDate" data-nodefault="1"></div>
         <div class="field"><label>Status</label>
           <select name="status" required>
@@ -1099,6 +1182,8 @@
         <div class="field"><label>Expiry date (if the certificate expires)</label><input type="date" name="expiry" data-nodefault="1"></div>
         <div class="field"><label>Certificate no. (optional)</label><input type="text" name="certificateNo"></div>
         <div class="field"><label class="checkline"><input type="checkbox" name="competencyChecked" value="Yes"> Competency checked on the job</label></div>
+        <div class="field signoff-box" data-signer="trainee"><label class="checkline"><input type="checkbox" name="signOffConfirm" value="Yes" required> Trainee confirms they received this training</label><p class="note">Saved with the trainee's name and the time on this phone. This is the signature on the Freshcare record.</p></div>
+
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Training Record</button>
@@ -1124,6 +1209,299 @@
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Sign Visitor In</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- S11 Chemical Authorisation Record (FSQ5 S11) – locked -->
+    <div id="chemauth" class="form-view">
+      <div class="success" id="chemauthSuccess">Authorisation saved.</div>
+      <h2 style="margin-bottom:6px;">Chemical Authorisation</h2>
+      <p class="note" style="margin-bottom:12px;">FSQ5 S11. One record per worker. Save a new record when a worker's authorisation changes. The supervisor's signature is the name and time of the person who unlocked this form.</p>
+      <form onsubmit="return saveForm(event, 'chemauth')">
+        <div class="field"><label>Authorised person</label><select name="authorisedPerson" class="people" required></select></div>
+        <div class="row2">
+          <div class="field"><label>Storage (Y/N)</label><select name="authStorage" required><option value="">Select</option><option>Y</option><option>N</option></select></div>
+          <div class="field"><label>Handling (Y/N)</label><select name="authHandling" required><option value="">Select</option><option>Y</option><option>N</option></select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Application (Y/N)</label><select name="authApplication" required><option value="">Select</option><option>Y</option><option>N</option></select></div>
+          <div class="field"><label>Disposal (Y/N)</label><select name="authDisposal" required><option value="">Select</option><option>Y</option><option>N</option></select></div>
+        </div>
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>Person responsible for chemicals (optional)</label><select name="responsiblePerson" class="people" data-placeholder="Not changed"></select><p class="note">Fill in only when the responsible person is set or changes.</p></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <button type="submit">Save Authorisation</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- S19 Bait Station Record (FSQ5 S19) -->
+    <div id="bait" class="form-view">
+      <div class="success" id="baitSuccess">Bait station check saved.</div>
+      <h2 style="margin-bottom:6px;">Bait Station Check</h2>
+      <p class="note" style="margin-bottom:12px;">FSQ5 S19. One record for each station checked.</p>
+      <form onsubmit="return saveForm(event, 'bait')">
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="row2">
+          <div class="field"><label>Bait station no.</label><input type="text" name="station" required placeholder="e.g. 4" inputmode="numeric"></div>
+          <div class="field"><label>Area (optional)</label><input type="text" name="area" placeholder="e.g. packing shed"></div>
+        </div>
+        <div class="field"><label>Result</label>
+          <select name="result" required>
+            <option value="">Select</option>
+            <option>No activity</option>
+            <option>Bait partly taken</option>
+            <option>Bait all taken</option>
+            <option>Dead rodent / pest found</option>
+            <option>Station damaged or missing</option>
+          </select>
+        </div>
+        <div class="field"><label>Action taken</label><input type="text" name="actionTaken" placeholder="e.g. bait replaced, station replaced, none needed"></div>
+        <div class="field"><label>Checked by</label><select name="checkedBy" class="people" required></select></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Bait Station Check</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- S19 Pest Sighting Record (FSQ5 S19) -->
+    <div id="pestsighting" class="form-view">
+      <div class="success" id="pestsightingSuccess">Pest sighting saved.</div>
+      <h2 style="margin-bottom:6px;">Pest Sighting</h2>
+      <p class="note" style="margin-bottom:12px;">FSQ5 S19. Animals, birds or vermin seen in growing, packing or storage areas.</p>
+      <form onsubmit="return saveForm(event, 'pestsighting')">
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>Location of sighting</label><input type="text" name="location" required placeholder="e.g. Mac 12, packing shed, bin store"></div>
+        <div class="field"><label>Pest sighted / activity</label><input type="text" name="pest" required placeholder="e.g. rats in bin store, droppings, pigs digging"></div>
+        <div class="field"><label>Name of person reporting</label><select name="reportedBy" class="people" required></select></div>
+        <div class="field"><label>Action taken</label><input type="text" name="actionTaken" placeholder="e.g. extra bait station, produce discarded"></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Pest Sighting</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- M4 Complaint Record (FSQ5 M4) – locked -->
+    <div id="complaint" class="form-view">
+      <div class="success" id="complaintSuccess">Complaint saved.</div>
+      <h2 style="margin-bottom:6px;">Complaint</h2>
+      <p class="note" style="margin-bottom:12px;">FSQ5 M4. To update a complaint later, open this form again, use the <strong>same complaint number</strong> and fill in only what is new. The export joins entries with the same number.</p>
+      <form onsubmit="return saveForm(event, 'complaint')">
+        <h3 class="form-section">1. Feedback or complaint</h3>
+        <div class="field"><label>Complaint number</label><input type="text" name="complaintNo" id="complaintNo" required></div>
+        <div class="row2">
+          <div class="field"><label>Date received</label><input type="date" name="date" required></div>
+          <div class="field"><label>Time received</label><input type="time" name="timeReceived"></div>
+        </div>
+        <div class="field"><label>Received by</label><select name="receivedBy" class="people" data-placeholder="Select name (or leave for an update)"></select></div>
+        <div class="field"><label>How received</label><select name="howReceived"><option value="">Select</option><option>Phone</option><option>Email</option><option>In person</option><option>Customer system</option><option>Other</option></select></div>
+        <div class="field"><label>Customer / complainant</label><input type="text" name="customer"></div>
+        <div class="field"><label>Contact details</label><input type="text" name="contact"></div>
+        <div class="row2">
+          <div class="field"><label>Produce / variety</label><input type="text" name="produce"></div>
+          <div class="field"><label>Batch, lot or date code</label><input type="text" name="lotCode"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Date supplied</label><input type="date" name="dateSupplied" data-nodefault="1"></div>
+          <div class="field"><label>Quantity affected</label><input type="text" name="quantityAffected"></div>
+        </div>
+        <div class="field"><label>Complaint type</label><select name="complaintType"><option value="">Select</option><option>Food safety</option><option>Quality</option><option>Foreign object</option><option>Labelling / traceability</option><option>Delivery / service</option><option>Other</option></select></div>
+        <div class="field"><label>Immediate risk?</label><select name="immediateRisk"><option value="">Select</option><option>Yes</option><option>No</option><option>Not sure</option></select></div>
+        <div class="field"><label>Details of feedback or complaint</label><textarea name="details"></textarea></div>
+        <h3 class="form-section">2. Assess and investigate</h3>
+        <div class="row2">
+          <div class="field"><label>Person investigating</label><select name="investigator" class="people" data-placeholder="Not yet"></select></div>
+          <div class="field"><label>Investigation started</label><input type="date" name="investigationStarted" data-nodefault="1"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Customer requirements checked?</label><select name="requirementsChecked"><option value="">Select</option><option>Yes</option><option>No</option><option>Not applicable</option><option>Not sure</option></select></div>
+          <div class="field"><label>Food-safety risk identified?</label><select name="riskIdentified"><option value="">Select</option><option>Yes</option><option>No</option><option>Not applicable</option><option>Not sure</option></select></div>
+        </div>
+        <div class="field"><label>What was checked?</label><textarea name="whatChecked"></textarea></div>
+        <div class="field"><label>What did you find?</label><textarea name="findings"></textarea></div>
+        <div class="field"><label>Is other produce or another customer affected?</label><input type="text" name="otherAffected"></div>
+        <div class="field"><label>Has this happened before?</label><input type="text" name="happenedBefore"></div>
+        <h3 class="form-section">3. Decide and take action</h3>
+        <div class="row2">
+          <div class="field"><label>Action required?</label><select name="actionRequired"><option value="">Select</option><option>Yes</option><option>No</option><option>Not applicable</option></select></div>
+          <div class="field"><label>Corrective Action Record required?</label><select name="carRequired"><option value="">Select</option><option>Yes</option><option>No</option><option>Not applicable</option></select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>CAR number (if raised)</label><input type="text" name="carNumber"></div>
+          <div class="field"><label>Person responsible</label><select name="actionResponsible" class="people" data-placeholder="Not set"></select></div>
+        </div>
+        <div class="field"><label>Immediate action taken</label><textarea name="immediateAction"></textarea></div>
+        <div class="field"><label>Further action to prevent it happening again</label><textarea name="furtherAction"></textarea></div>
+        <div class="row2">
+          <div class="field"><label>Action due date</label><input type="date" name="actionDue" data-nodefault="1"></div>
+          <div class="field"><label>Action completed date</label><input type="date" name="actionCompleted" data-nodefault="1"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Effectiveness checked by</label><select name="effectivenessBy" class="people" data-placeholder="Not yet"></select></div>
+          <div class="field"><label>Date checked</label><input type="date" name="effectivenessDate" data-nodefault="1"></div>
+        </div>
+        <h3 class="form-section">4. Respond and close</h3>
+        <div class="row2">
+          <div class="field"><label>Response provided by</label><select name="responseBy" class="people" data-placeholder="Not yet"></select></div>
+          <div class="field"><label>Response date</label><input type="date" name="responseDate" data-nodefault="1"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>How customer was advised</label><select name="responseHow"><option value="">Select</option><option>Phone</option><option>Email</option><option>Customer system</option><option>In person</option><option>Other</option></select></div>
+          <div class="field"><label>Customer accepted response?</label><select name="responseAccepted"><option value="">Select</option><option>Yes</option><option>No</option><option>Not confirmed</option><option>Not applicable</option></select></div>
+        </div>
+        <div class="field"><label>Response provided to customer</label><textarea name="responseText"></textarea></div>
+        <div class="field"><label>Complaint status</label><select name="status" required><option>Open</option><option>Investigation underway</option><option>Action underway</option><option>Closed</option></select></div>
+        <div class="row2">
+          <div class="field"><label>Closed by</label><select name="closedBy" class="people" data-placeholder="Not closed"></select></div>
+          <div class="field"><label>Date closed</label><input type="date" name="dateClosed" data-nodefault="1"></div>
+        </div>
+        <div class="field"><label>Evidence / record location</label><input type="text" name="evidenceLocation"></div>
+        <h3 class="form-section">5. Review for trends</h3>
+        <div class="row2">
+          <div class="field"><label>Included in complaint review?</label><select name="inReview"><option value="">Select</option><option>Yes</option><option>No</option><option>Not yet</option></select></div>
+          <div class="field"><label>Review date</label><input type="date" name="reviewDate" data-nodefault="1"></div>
+        </div>
+        <div class="field"><label>Recurring issue identified?</label><select name="recurring"><option value="">Select</option><option>Yes</option><option>No</option><option>Not yet</option></select></div>
+        <div class="field"><label>Further action / CAR reference</label><input type="text" name="reviewAction"></div>
+        <button type="submit">Save Complaint</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- P27 Packing Record (FSQ5 P27) -->
+    <div id="packing" class="form-view">
+      <div class="success" id="packingSuccess">Packing record saved.</div>
+      <h2 style="margin-bottom:6px;">Packing Record</h2>
+      <p class="note" style="margin-bottom:12px;">FSQ5 P27. Packaging used and where the packed produce went.</p>
+      <form onsubmit="return saveForm(event, 'packing')">
+        <div class="field"><label>Packing date</label><input type="date" name="date" required></div>
+        <div class="row2">
+          <div class="field"><label>Pack type</label><input type="text" name="packType" required placeholder="e.g. 20 kg bag, bulk bin"></div>
+          <div class="field"><label>Packaging material</label><input type="text" name="packagingMaterial" required placeholder="e.g. woven poly bag"></div>
+        </div>
+        <div class="field"><label>Supplier business name (when applicable)</label><input type="text" name="supplier"></div>
+        <div class="row2">
+          <div class="field"><label>Receival date</label><input type="date" name="receivalDate" data-nodefault="1"></div>
+          <div class="field"><label>Batch ID code (where applicable)</label><input type="text" name="batchId" placeholder="e.g. lot ID from the harvest record"></div>
+        </div>
+        <div class="field"><label>Quantity / units</label><input type="text" name="quantity" required placeholder="e.g. 40 bags"></div>
+        <div class="field"><label>Customer and/or destination</label><input type="text" name="destination"></div>
+        <div class="field"><label>Dispatch date</label><input type="date" name="dispatchDate" data-nodefault="1"></div>
+        <div class="field"><label>Completed by</label><select name="completedBy" class="people completed-by" required></select></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <button type="submit">Save Packing Record</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- P26 Process Monitoring Record (FSQ5 P26) -->
+    <div id="process" class="form-view">
+      <div class="success" id="processSuccess">Process monitoring saved.</div>
+      <h2 style="margin-bottom:6px;">Process Monitoring</h2>
+      <p class="note" style="margin-bottom:12px;">FSQ5 P26. One record per monitoring check during a packing session (e.g. wash water sanitiser). Postharvest chemical treatments are not used at Kinagin, so leave the chemical fields blank unless that changes.</p>
+      <form onsubmit="return saveForm(event, 'process')">
+        <h3 class="form-section">Session details</h3>
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="row2">
+          <div class="field"><label>Equipment</label><input type="text" name="equipment" required placeholder="e.g. nut sorting line"></div>
+          <div class="field"><label>Line (if applicable)</label><input type="text" name="line"></div>
+        </div>
+        <h3 class="form-section">Chemical / treatment details</h3>
+        <div class="row2">
+          <div class="field"><label>Chemical name</label><input type="text" name="chemicalName"></div>
+          <div class="field"><label>Tank size</label><input type="text" name="tankSize"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Tank mixing rate</label><input type="text" name="mixingRate"></div>
+          <div class="field"><label>Chemical batch / DOM</label><input type="text" name="chemicalBatch"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>WHP (where applicable)</label><input type="text" name="whp"></div>
+          <div class="field"><label>Application method</label><input type="text" name="applicationMethod"></div>
+        </div>
+        <h3 class="form-section">Monitoring check</h3>
+        <div class="row2">
+          <div class="field"><label>Start time</label><input type="time" name="startTime" required></div>
+          <div class="field"><label>Finish time</label><input type="time" name="finishTime"></div>
+        </div>
+        <div class="field"><label>Product treated</label><input type="text" name="productTreated" required></div>
+        <div class="row2">
+          <div class="field"><label>Rate of application</label><input type="text" name="rate"></div>
+          <div class="field"><label>Quantity applied</label><input type="text" name="quantityApplied"></div>
+        </div>
+        <div class="field"><label>Contact time (secs)</label><input type="number" name="contactTime" min="0" inputmode="numeric"></div>
+        <div class="field"><label>Monitoring results</label><input type="text" name="monitoringResults" required placeholder="e.g. free chlorine 5 ppm, pH 7"></div>
+        <div class="field"><label>Process adjustments</label><input type="text" name="adjustments" placeholder="e.g. none, topped up sanitiser"></div>
+        <div class="field"><label>Name of worker</label><select name="worker" class="people" required></select></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Monitoring Check</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- S12 Fertilisers and Soil Additives Treatment Record (FSQ5 S12, on-farm composting) -->
+    <div id="compost" class="form-view">
+      <div class="success" id="compostSuccess">Compost record saved.</div>
+      <h2 style="margin-bottom:6px;">Compost Treatment</h2>
+      <p class="note" style="margin-bottom:12px;">FSQ5 S12 Treatment Record. Use one batch ID per compost pile. Start the batch, add a reading each time it is checked or turned, then verify the batch at the end.</p>
+      <form onsubmit="return saveForm(event, 'compost')">
+        <div class="field"><label>Entry</label>
+          <select name="entryType" id="compostEntry" required onchange="compostEntryChanged()">
+            <option>Monitoring reading</option>
+            <option>Batch start</option>
+            <option>Batch verification</option>
+          </select>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Batch ID</label><input type="text" name="batchId" required placeholder="e.g. COMP-2026-01"></div>
+          <div class="field"><label>Treatment site / pile ID</label><input type="text" name="site"></div>
+        </div>
+        <div id="compostStart" style="display:none;">
+          <div class="field"><label>Estimated batch quantity and units</label><input type="text" name="batchQuantity"></div>
+          <div class="row2">
+            <div class="field"><label>Treatment start date</label><input type="date" name="startDate" data-nodefault="1"></div>
+            <div class="field"><label>Treatment end date</label><input type="date" name="endDate" data-nodefault="1"></div>
+          </div>
+          <div class="field"><label>Composition and feedstock sources</label><textarea name="composition"></textarea></div>
+          <div class="field"><label>Treatment method and approved process reference</label><textarea name="method"></textarea></div>
+          <div class="field"><label>Process limits and monitoring schedule</label><textarea name="limits"></textarea></div>
+          <div class="field"><label>Person responsible for treatment</label><select name="responsible" class="people" data-placeholder="Select name"></select></div>
+        </div>
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div id="compostReading">
+          <div class="field"><label>Time</label><input type="time" name="time" id="compostTime"></div>
+          <div class="row2">
+            <div class="field"><label>Cycle / stage</label><input type="text" name="stage" placeholder="e.g. thermophilic, turn 2"></div>
+            <div class="field"><label>Monitoring point</label><input type="text" name="point" placeholder="e.g. centre, 50 cm deep"></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label>Temperature (°C)</label><input type="number" name="temperature" step="0.1" inputmode="decimal"></div>
+            <div class="field"><label>Turn / process action</label><input type="text" name="action" placeholder="e.g. turned, watered"></div>
+          </div>
+          <div class="field"><label>Other readings, deviations and actions</label><input type="text" name="otherReadings"></div>
+          <div class="field"><label>Operator</label><select name="operator" id="compostOperator" class="people"></select></div>
+        </div>
+        <div id="compostVerify" style="display:none;">
+          <div class="field"><label>Process limits met? Evidence checked</label><textarea name="limitsMet"></textarea></div>
+          <div class="field"><label>Deviations, corrective actions and outcome</label><textarea name="deviations"></textarea></div>
+          <div class="field"><label>Lab, sampling date and report reference (if applicable)</label><input type="text" name="labReference"></div>
+          <div class="row2">
+            <div class="field"><label>E. coli result (cfu/g), if applicable</label><input type="text" name="ecoli"></div>
+            <div class="field"><label>Salmonella result (per 25 g), if applicable</label><input type="text" name="salmonella"></div>
+          </div>
+          <div class="field"><label>Batch decision and any conditions</label><textarea name="decision"></textarea></div>
+          <div class="row2">
+            <div class="field"><label>Reviewed by</label><select name="reviewedBy" class="people" data-placeholder="Select name"></select></div>
+            <div class="field"><label>Review date</label><input type="date" name="reviewDate" data-nodefault="1"></div>
+          </div>
+        </div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Compost Record</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
     </div>
@@ -1169,13 +1547,13 @@
 
   <script>
     // ---- Kinagin Farm Forms: Freshcare FSQ5 update (Dec 2026) ----
-    const FORM_VERSION = 'FSQ5-2026.12';
+    const FORM_VERSION = 'FSQ5-2026.12b';
     const BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
     const STORE_KEY = 'kinaginRecords';
     const FUEL_MAX_LITRES = 1500;
     // Forms that need an authorised person's name + PIN to open and submit.
     // To lock or unlock a form, add or remove its id here AND in LOCKED_TYPES in GoogleAppsScript.js.
-    const LOCKED_FORMS = ['chemical', 'calibration', 'maintenance', 'car', 'training'];
+    const LOCKED_FORMS = ['chemical', 'calibration', 'maintenance', 'car', 'training', 'chemauth', 'complaint'];
     const PIN_IDLE_MS = 15 * 60 * 1000;   // auto-lock after 15 minutes without use
     const PIN_MAX_FAILS = 5;              // wrong PINs allowed before the delay
     const PIN_DELAY_MS = 30 * 1000;       // delay after too many wrong PINs
@@ -1188,7 +1566,9 @@
     const TYPE_LABELS = {
       spray: 'Spray', insect: 'Insect report', irrigation: 'Irrigation', fertigation: 'Fertiliser',
       harvest: 'Harvest', fuel: 'Fuel', chemical: 'Chemical stock', calibration: 'Calibration',
-      maintenance: 'Maintenance / cleaning', car: 'Corrective action', training: 'Training', visitor: 'Visitor'
+      maintenance: 'Maintenance / cleaning', car: 'Corrective action', training: 'Training', visitor: 'Visitor',
+      chemauth: 'Chemical authorisation', bait: 'Bait station check', pestsighting: 'Pest sighting', complaint: 'Complaint',
+      packing: 'Packing record', process: 'Process monitoring', compost: 'Compost treatment'
     };
 
     function pad2(n) { return String(n).padStart(2, '0'); }
@@ -1360,6 +1740,81 @@
       if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
       if (id === 'fertigation') fertMethodChanged();
       if (id === 'chemical') chemMovementChanged();
+      if (id === 'maintenance') maintActivityChanged();
+      if (id === 'harvest') harvestReleaseChanged();
+      if (id === 'compost') compostEntryChanged();
+      if (id === 'complaint') complaintNumberDefault();
+    }
+
+    // ---- GB-10 helpers: sign-off, slashing blocks, release, compost, complaints ----
+    // Name + phone time is the signature (agreed with the farm instead of a signature pad).
+    function signOffFor(form, record) {
+      const box = form.querySelector('.signoff-box');
+      if (!box) return;
+      const confirmBox = box.querySelector('input[name="signOffConfirm"]');
+      delete record.signOffConfirm;
+      if (!confirmBox || !confirmBox.checked) return;
+      const signer = box.dataset.signer;
+      const name = String(record[signer] || '').trim();
+      record.signOffName = name;
+      record.signOffAt = localDateTimeString(new Date()).slice(0, 16);
+      record.signOff = name + ' – confirmed on phone ' + record.signOffAt;
+    }
+
+    function maintActivityChanged() {
+      const el = document.getElementById('maintActivity');
+      if (!el) return;
+      const slashing = el.value === 'Slashing / mowing';
+      document.getElementById('maintBlocksBox').style.display = slashing ? 'block' : 'none';
+      document.getElementById('maintAreaLabel').textContent = slashing ? 'Machine used (optional)' : 'Equipment or area';
+      setRequired(document.getElementById('maintArea'), !slashing);
+      const tools = document.querySelector('#maintenance input[name="toolsAccounted"]');
+      if (tools) setRequired(tools, !slashing);
+    }
+
+    function harvestReleaseChanged() {
+      const sel = document.getElementById('harvestRelease');
+      if (!sel) return;
+      const on = sel.value === 'Yes' || sel.value === 'No – held';
+      document.getElementById('harvestReleaseBox').style.display = on ? 'block' : 'none';
+      setRequired(document.getElementById('harvestReleasedBy'), on);
+      setRequired(document.getElementById('harvestReleaseDate'), on);
+      if (on && !document.getElementById('harvestReleaseDate').value) document.getElementById('harvestReleaseDate').value = localDateString();
+    }
+
+    function compostEntryChanged() {
+      const sel = document.getElementById('compostEntry');
+      if (!sel) return;
+      const v = sel.value;
+      document.getElementById('compostStart').style.display = v === 'Batch start' ? 'block' : 'none';
+      document.getElementById('compostReading').style.display = v === 'Monitoring reading' ? 'block' : 'none';
+      document.getElementById('compostVerify').style.display = v === 'Batch verification' ? 'block' : 'none';
+      setRequired(document.getElementById('compostOperator'), v === 'Monitoring reading');
+      setRequired(document.getElementById('compostTime'), v === 'Monitoring reading');
+    }
+
+    function complaintNumberDefault() {
+      const el = document.getElementById('complaintNo');
+      if (!el || el.value) return;
+      const d = new Date();
+      el.value = 'C-' + localDateString(d).replace(/-/g, '') + '-' + pad2(d.getHours()) + pad2(d.getMinutes());
+    }
+
+    // Latest earliest-harvest-date of any spray on this block on or before the harvest date.
+    function blockEhd(block, harvestDate, localSprays, remoteRows) {
+      if (!block || !harvestDate) return '';
+      const key = blockKey(block);
+      const harvestT = parseYmd(harvestDate);
+      let best = '';
+      (localSprays || []).concat(remoteRows || []).forEach(function (spray) {
+        const blocks = String(spray.block || '').split(',').map(blockKey);
+        if (blocks.indexOf(key) === -1) return;
+        const t = parseYmd(spray.date);
+        if (t === null || t > harvestT) return;
+        const ehd = sprayEhdFor(spray);
+        if (ehd && (!best || ehd > best)) best = ehd;
+      });
+      return best;
     }
 
     function previewPhoto(input, previewId) {
@@ -1395,6 +1850,10 @@
       const names = selectedBlocks(containerId);
       if (containerId === 'sprayBlocks') applyAutoCrop(names, 'sprayCrop', 'sprayCropNote');
       if (containerId === 'irrigationBlocks') applyAutoCrop(names, 'irrigationCrop', 'irrigationCropNote');
+      if (containerId === 'maintenanceBlocks') {
+        const note = document.getElementById('maintCropNote');
+        if (note) note.textContent = names.length ? (cropFromNames(names) || 'Macadamia and avocado') + ' – ' + names.length + ' block(s)' : '';
+      }
     }
 
     function blockSelectChanged(selectId, cropId, noteId) {
@@ -1714,6 +2173,14 @@
         delete lot.dataset.manual;
       }
       const result = currentWhpCheck();
+      const ehdLocals = loadRecords().filter(function (r) { return r.type === 'spray'; }).map(function (r) {
+        return { date: r.date, block: r.block, product: r.product, whp: r.whp, ehd: r.ehd };
+      });
+      const ehd = blockEhd(form.elements['block'].value, form.elements['date'].value, ehdLocals, remoteSprayCache().rows);
+      const ehdField = document.getElementById('harvestEhd');
+      const ehdView = document.getElementById('harvestEhdView');
+      if (ehdField) ehdField.value = ehd;
+      if (ehdView) ehdView.value = ehd ? niceDate(ehd) : (form.elements['block'].value ? 'No spray with a withholding period found' : '');
       const box = document.getElementById('harvestWhpBox');
       const override = document.getElementById('whpOverrideBox');
       box.className = 'whp-box';
@@ -1931,6 +2398,22 @@
       if (type === 'visitor') {
         if (form.elements['timeOut'].value && form.elements['timeIn'].value && form.elements['timeOut'].value < form.elements['timeIn'].value) return 'Time out is before time in.';
       }
+      if (type === 'maintenance' && form.elements['activity'].value === 'Slashing / mowing' && !selectedBlocks('maintenanceBlocks').length) return 'Tick the blocks that were slashed or mowed.';
+      if (type === 'harvest' && form.elements['releaseApproved'].value === 'Yes' && harvestRefresh().status === 'stop' && !document.getElementById('whpOverride').checked) return 'This block is inside a withholding period, so the produce cannot be released.';
+      if (type === 'car') {
+        if (form.elements['longFixDone'].value && !form.elements['longFix'].value.trim()) return 'Enter the long-term fix before giving its completed date.';
+      }
+      if (type === 'complaint') {
+        if (form.elements['status'].value === 'Closed' && (!form.elements['closedBy'].value || !form.elements['dateClosed'].value)) return 'Enter who closed the complaint and the date closed.';
+        if (form.elements['carRequired'].value === 'Yes' && form.elements['status'].value === 'Closed' && !form.elements['carNumber'].value.trim()) return 'A CAR is required: enter the CAR number before closing.';
+      }
+      if (type === 'process' && form.elements['finishTime'].value && form.elements['startTime'].value && form.elements['finishTime'].value < form.elements['startTime'].value) return 'Finish time is before the start time.';
+      if (type === 'compost') {
+        const entry = form.elements['entryType'].value;
+        if (entry === 'Monitoring reading' && form.elements['temperature'].value === '' && !form.elements['action'].value.trim() && !form.elements['otherReadings'].value.trim()) return 'Enter a temperature, a turn/process action or another reading.';
+        if (entry === 'Batch start' && !form.elements['startDate'].value) return 'Enter the treatment start date.';
+        if (entry === 'Batch verification' && (!form.elements['reviewedBy'].value || !form.elements['decision'].value.trim())) return 'Enter the batch decision and who reviewed it.';
+      }
       return '';
     }
 
@@ -1984,6 +2467,33 @@
         delete form.dataset.meterGap;
         record.signature = document.getElementById('fuelSignature').toDataURL('image/jpeg', 0.6);
       }
+      if (type === 'maintenance') {
+        if (record.activity === 'Slashing / mowing') {
+          const blocks = selectedBlocks('maintenanceBlocks');
+          record.blocks = blocks.join(', ');
+          record.crop = cropFromNames(blocks) || 'Macadamia, Avocado';
+          if (!record.equipmentArea) record.equipmentArea = 'Blocks: ' + record.blocks;
+        } else {
+          record.blocks = '';
+          record.crop = '';
+        }
+      }
+      if (type === 'harvest' && !record.releaseApproved) { record.releasedBy = ''; record.releaseDate = ''; }
+      if (type === 'chemauth') {
+        // Supervisor's signature = the authorised admin who unlocked the form, with the phone time.
+        record.supervisorSignOff = (record.authName || '') + ' – authorised on phone ' + localDateTimeString(new Date()).slice(0, 16);
+      }
+      if (type === 'bait') record.areaStation = 'Station ' + record.station + (record.area ? ' – ' + record.area : '');
+      if (type === 'complaint') {
+        record.receivedAt = [record.date, record.timeReceived].filter(Boolean).join(' ');
+        record.complaintNo = String(record.complaintNo || '').trim();
+      }
+      if (type === 'compost') {
+        if (record.entryType !== 'Monitoring reading') { record.time = ''; record.stage = ''; record.point = ''; record.temperature = ''; record.action = ''; record.otherReadings = ''; record.operator = ''; }
+        if (record.entryType !== 'Batch start') { record.batchQuantity = ''; record.startDate = ''; record.endDate = ''; record.composition = ''; record.method = ''; record.limits = ''; record.responsible = ''; }
+        if (record.entryType !== 'Batch verification') { record.limitsMet = ''; record.deviations = ''; record.labReference = ''; record.ecoli = ''; record.salmonella = ''; record.decision = ''; record.reviewedBy = ''; record.reviewDate = ''; }
+      }
+      signOffFor(form, record);
       if (type === 'calibration') {
         const t = parseFloat(record.targetOutput);
         const m = parseFloat(record.measuredOutput);
@@ -2087,6 +2597,16 @@
     }
 
     // Downloads the list of {name, role, hash} (never PINs) and keeps it for offline unlocking.
+    // Remembers a sync-key refusal from the Sheet so the home screen can say what to fix.
+    function noteKeyReply(data) {
+      if (data && data.status === 'error' && (data.code === 'key' || data.code === 'nokey')) {
+        localStorage.setItem('kinaginKeyProblem', data.message || 'Sync key missing or wrong');
+        refreshSyncBanner();
+      } else if (data && data.status === 'ok') {
+        localStorage.removeItem('kinaginKeyProblem');
+      }
+    }
+
     // A failed download keeps the list already on the phone.
     let usersRefreshing = false;
     async function refreshUsers() {
@@ -2104,6 +2624,7 @@
         } catch (e) {
           try { data = await jsonp(url, token ? { action: 'users', token: token } : { action: 'users' }, 10000); } catch (e2) { data = null; }
         }
+        noteKeyReply(data);
         if (data && data.status === 'ok' && Array.isArray(data.users) && data.salt !== undefined) {
           const users = data.users.filter(function (u) { return u && u.name && u.hash; }).map(function (u) {
             return { name: String(u.name), role: String(u.role || 'worker').toLowerCase(), hash: String(u.hash) };
@@ -2135,6 +2656,7 @@
         } catch (e) {
           try { data = await jsonp(url, token ? { action: 'employees', token: token } : { action: 'employees' }, 10000); } catch (e2) { data = null; }
         }
+        noteKeyReply(data);
         if (data && data.status === 'ok' && Array.isArray(data.employees)) {
           const seen = {};
           const employees = [];
@@ -2196,7 +2718,9 @@
       document.getElementById('pinEmpty').style.display = empty ? 'block' : 'none';
       if (empty) {
         document.getElementById('pinEmptyText').textContent = 'No PIN users set up yet \u2013 add them in the Users tab of the Sheet.' +
-          (!getSyncUrl() ? ' (Cloud Sync Settings is not set up on this phone yet.)' : (!data ? ' This phone has not loaded the user list yet \u2013 open the app once with signal.' : ''));
+          (!getSyncUrl() ? ' (Cloud Sync Settings is not set up on this phone yet.)' :
+            (localStorage.getItem('kinaginKeyProblem') ? ' The Google Sheet refused this phone\u2019s sync key \u2013 enter the farm sync key in Cloud Sync Settings.' :
+            (!data ? ' This phone has not loaded the user list yet \u2013 open the app once with signal.' : '')));
       } else {
         const select = document.getElementById('pinName');
         const previous = select.value;
@@ -2355,13 +2879,14 @@
 
     // Farm default from config.json (network-first, last copy kept for offline).
     // A manual override in Cloud Sync Settings is kept until "Use farm default".
-    var farmConfig = { SYNC_URL: '', SYNC_KEY: '' };
+    // The sync key is NOT read from config.json (the repo is public). It is typed into
+    // Cloud Sync Settings on each phone and kept in this phone's storage only.
+    var farmConfig = { SYNC_URL: '' };
 
     function normalizeFarmConfig(raw) {
       raw = raw || {};
       return {
-        SYNC_URL: String(raw.SYNC_URL || raw.syncUrl || '').trim(),
-        SYNC_KEY: String(raw.SYNC_KEY || raw.syncKey || '').trim()
+        SYNC_URL: String(raw.SYNC_URL || raw.syncUrl || '').trim()
       };
     }
 
@@ -2380,7 +2905,7 @@
 
     function readCachedFarmConfig() {
       try { return normalizeFarmConfig(JSON.parse(localStorage.getItem('kinaginFarmConfig') || 'null')); }
-      catch (e) { return { SYNC_URL: '', SYNC_KEY: '' }; }
+      catch (e) { return { SYNC_URL: '' }; }
     }
 
     function promoteLocalRecords() {
@@ -2407,13 +2932,7 @@
         localStorage.removeItem('kinaginServerInfo');
         changed = true;
       }
-      if (options.forceDefault || cfg.SYNC_KEY) {
-        if (getSyncToken() !== cfg.SYNC_KEY) {
-          if (cfg.SYNC_KEY) localStorage.setItem('kinaginSyncToken', cfg.SYNC_KEY);
-          else localStorage.removeItem('kinaginSyncToken');
-          changed = true;
-        }
-      }
+      // The phone's sync key is never changed by config.json or "Use farm default".
       promoteLocalRecords();
       return changed;
     }
@@ -2522,6 +3041,8 @@
         try { data = JSON.parse(await res.text()); } catch (e) {}
         if (data && (data.status === 'ok' || data.status === 'duplicate')) return { state: 'synced' };
         if (data && data.status === 'error' && data.code === 'auth') return { state: 'rejected', error: data.message || 'PIN check failed' };
+        // Wrong or missing sync key: keep the record and retry once the key is fixed.
+        if (data && data.status === 'error' && (data.code === 'key' || data.code === 'nokey')) return { state: 'failed', keyError: true, error: data.message || 'Sync key missing or wrong' };
         if (data && data.status === 'error') return { state: 'failed', error: data.message || 'Sheet error' };
         return { state: res.ok ? 'sent' : 'failed', error: res.ok ? '' : 'HTTP ' + res.status };
       } catch (err) {
@@ -2550,7 +3071,11 @@
         if (status === 'failed' && record.syncStatus === 'sent') status = 'sent';
         const changes = { syncStatus: status, syncError: result.error || '' };
         if (status === 'synced') changes.syncedAt = new Date().toISOString();
-        return updateRecord(id, changes);
+        if (result.keyError) localStorage.setItem('kinaginKeyProblem', result.error || 'Sync key missing or wrong');
+        else if (status === 'synced') localStorage.removeItem('kinaginKeyProblem');
+        const updated = updateRecord(id, changes);
+        if (updated && result.keyError) updated.keyError = true;
+        return updated;
       } finally {
         delete inFlight[id];
         refreshSyncBanner();
@@ -2621,7 +3146,9 @@
             if (!safeToResend) continue;
             if (r.syncStatus === 'sent' && !force && r.lastAttempt && Date.now() - r.lastAttempt < 10 * 60 * 1000) continue;
           }
-          await sendRecord(r.id);
+          const sent = await sendRecord(r.id);
+          // Stop after a sync-key error: every other record would be refused too.
+          if (sent && sent.keyError) break;
         }
       } finally {
         syncRunning = false;
@@ -2651,7 +3178,12 @@
       if (!banner) return;
       const records = loadRecords();
       const unsynced = records.filter(isUnsynced).length;
-      if (!getSyncUrl() && records.length) {
+      const keyProblem = getSyncUrl() ? localStorage.getItem('kinaginKeyProblem') : '';
+      if (keyProblem) {
+        banner.style.display = 'block';
+        banner.innerHTML = '<strong>Sync key missing or wrong.</strong> ' + (unsynced ? unsynced + ' record(s) are kept on this phone. ' : '') + 'Open Cloud Sync Settings, enter the farm sync key and tap Save.' +
+          '<br><button type="button" onclick="showSettings()">Cloud Sync Settings</button>';
+      } else if (!getSyncUrl() && records.length) {
         banner.style.display = 'block';
         banner.innerHTML = 'Sync is not set up on this phone, so ' + records.length + ' record(s) are only on this phone. Open Cloud Sync Settings to connect the Google Sheet.';
       } else if (unsynced) {
@@ -2688,18 +3220,19 @@
       const url = document.getElementById('syncUrl').value.trim();
       const token = document.getElementById('syncToken').value.trim();
       const farmUrl = farmConfig.SYNC_URL || '';
-      const farmKey = farmConfig.SYNC_KEY || '';
       // Only treat this phone as a manual override when a farm default exists and
-      // the saved values differ from it. If the default is not set yet, leave the
+      // the saved address differs from it. If the default is not set yet, leave the
       // flag off so a later config.json update can be applied automatically.
-      if (farmUrl && (url !== farmUrl || token !== farmKey)) setManualSyncOverride(true);
+      // (The sync key is per phone and never part of the farm default.)
+      if (farmUrl && url !== farmUrl) setManualSyncOverride(true);
       else setManualSyncOverride(false);
       if (token) localStorage.setItem('kinaginSyncToken', token);
       else localStorage.removeItem('kinaginSyncToken');
       localStorage.removeItem('kinaginServerInfo');
+      localStorage.removeItem('kinaginKeyProblem');
       if (url) {
         localStorage.setItem('kinaginSyncUrl', url);
-        alert('Sync settings saved. Records on this phone will be sent to the Google Sheet.');
+        alert(token ? 'Sync settings saved. Records on this phone will be sent to the Google Sheet.' : 'Sync address saved, but no sync key was entered. The Google Sheet will refuse records until the farm sync key is entered here.');
       } else {
         localStorage.removeItem('kinaginSyncUrl');
         alert('Sync turned off. New records stay on this phone only.');
@@ -2866,6 +3399,10 @@
       }
       if (type === 'fertigation') fertMethodChanged();
       if (type === 'chemical') chemMovementChanged();
+      if (type === 'maintenance') { clearChecks('maintenanceBlocks'); maintActivityChanged(); }
+      if (type === 'harvest') harvestReleaseChanged();
+      if (type === 'compost') compostEntryChanged();
+      if (type === 'complaint') complaintNumberDefault();
       document.querySelectorAll('.photo-preview').forEach(function (img) { img.style.display = 'none'; img.src = ''; });
       if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
     }
@@ -2960,6 +3497,7 @@
     setDefaultDates(document);
     renderBlockPicker('sprayBlocks');
     renderBlockPicker('irrigationBlocks');
+    renderBlockPicker('maintenanceBlocks');
     addSprayProduct();
     addInsectRow();
     addHarvestBin();

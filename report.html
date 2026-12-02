@@ -192,7 +192,11 @@
           <label for="syncUrl">Web App URL</label>
           <input type="url" id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
         </div>
-        <button type="button" class="ghost" id="saveUrlBtn">Save URL</button>
+        <div class="field">
+          <label for="syncKey">Farm sync key</label>
+          <input type="password" id="syncKey" placeholder="Same key as on the phones" autocomplete="off" spellcheck="false">
+        </div>
+        <button type="button" class="ghost" id="saveUrlBtn">Save URL and key</button>
         <button type="button" class="ghost" id="useFarmDefaultBtn">Use farm default</button>
         <p class="note" id="farmConfigStatus" style="flex-basis:100%; margin:4px 0 0;"></p>
       </div>
@@ -256,7 +260,7 @@
   (function (global) {
     var BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
     var STORE_KEY = 'kinaginRecords';
-    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'chemical', 'calibration', 'maintenance', 'car', 'training', 'visitor'];
+    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'compost', 'packing', 'process', 'chemical', 'chemauth', 'calibration', 'maintenance', 'bait', 'pestsighting', 'car', 'complaint', 'training', 'visitor'];
     var TITLES = {
       spray: 'Spray Records',
       insect: 'Insect Reports',
@@ -267,16 +271,25 @@
       chemical: 'Chemical Stock',
       calibration: 'Calibration',
       maintenance: 'Maintenance & Cleaning',
-      car: 'Corrective Actions & Complaints',
+      car: 'Corrective Actions',
       training: 'Training Register',
-      visitor: 'Visitor Sign-in'
+      visitor: 'Visitor Sign-in',
+      chemauth: 'Chemical Authorisation (S11)',
+      bait: 'Bait Station Checks (S19)',
+      pestsighting: 'Pest Sightings (S19)',
+      complaint: 'Complaints (M4)',
+      packing: 'Packing Record (P27)',
+      process: 'Process Monitoring (P26)',
+      compost: 'Compost Treatment (S12)'
     };
     var SHEET_TITLES = {
       spray: 'Spray Records', insect: 'Insect Reports', irrigation: 'Irrigation',
       fertigation: 'Fertigation', harvest: 'Harvesting', fuel: 'Diesel & Petrol',
       chemical: 'Chemical Stock', calibration: 'Calibration',
       maintenance: 'Maintenance & Cleaning', car: 'Corrective Actions',
-      training: 'Training Register', visitor: 'Visitor Log'
+      training: 'Training Register', visitor: 'Visitor Log',
+      chemauth: 'Chemical Authorisation', bait: 'Bait Stations', pestsighting: 'Pest Sightings',
+      complaint: 'Complaints', packing: 'Packing Record', process: 'Process Monitoring', compost: 'Compost Treatment'
     };
 
     function col(label, keys, numeric) {
@@ -302,6 +315,7 @@
         col('Volume (L)', ['Total Volume (L)', 'totalVolume'], true),
         col('Area (ha)', ['Area (ha)', 'areaHa'], true),
         col('Applicator', ['Applicator', 'applicator']),
+        col('Operator sign-off', ['Operator Sign-off', 'signOff']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Authorised by', ['Authorised By', 'authName']),
         col('Notes', ['Notes', 'notes']),
@@ -344,7 +358,9 @@
         col('Method', ['Method', 'method']),
         col('Equipment', ['Equipment', 'equipmentUsed']),
         col('Wind', ['Wind', 'wind']),
+        col('Exclusion period (days)', ['Exclusion Period (days)', 'exclusionPeriod']),
         col('Operator', ['Operator', 'operator']),
+        col('Operator sign-off', ['Operator Sign-off', 'signOff']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Notes', ['Notes', 'notes'])
       ],
@@ -361,7 +377,13 @@
         col('Customer', ['Customer', 'customer']),
         col('Picker / crew', ['Picker / Crew', 'crew']),
         col('WHP check', ['WHP Check', 'whpCheck']),
+        col('EHD', ['Earliest Harvest Date (EHD)', 'ehd']),
+        col('Packing date', ['Packing Date', 'packingDate']),
+        col('Released', ['Inspected and Approved for Release', 'releaseApproved']),
+        col('Released by', ['Released By', 'releasedBy']),
+        col('Release date', ['Release Date', 'releaseDate']),
         col('Recorded by', ['Recorded By', 'recorder']),
+        col('Recorder sign-off', ['Recorder Sign-off', 'signOff']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Notes', ['Notes', 'notes'])
       ],
@@ -385,6 +407,8 @@
         col('Movement', ['Movement', 'movement']),
         col('Product', ['Product', 'product']),
         col('APVMA', ['APVMA No.', 'apvma']),
+        col('Permit no.', ['Permit No.', 'permitNo']),
+        col('Permit expiry', ['Permit Expiry', 'permitExpiry']),
         col('Batch', ['Batch', 'batch']),
         col('Expiry', ['Expiry', 'expiry']),
         col('Quantity', ['Quantity', 'quantity'], true),
@@ -400,6 +424,8 @@
       calibration: [
         col('Date', ['Date', 'date']),
         col('Equipment', ['Equipment', 'equipment']),
+        col('Equipment ID', ['Equipment ID', 'equipmentId']),
+        col('Location', ['Equipment Location', 'equipmentLocation']),
         col('Method', ['Method', 'method']),
         col('Target', ['Target Output', 'targetOutput'], true),
         col('Measured', ['Measured Output', 'measuredOutput'], true),
@@ -417,6 +443,7 @@
         col('Date', ['Date', 'date']),
         col('Activity', ['Activity', 'activity']),
         col('Equipment / area', ['Equipment / Area', 'equipmentArea']),
+        col('Blocks', ['Blocks', 'blocks']),
         col('Details', ['Details', 'details']),
         col('Chemicals used', ['Chemicals Used', 'chemicalsUsed']),
         col('Tools accounted', ['Tools Accounted For', 'toolsAccounted']),
@@ -434,6 +461,9 @@
         col('Short-term fix', ['Short-term Fix', 'shortFix']),
         col('Long-term fix', ['Long-term Fix', 'longFix']),
         col('Responsible', ['Responsible', 'responsible']),
+        col('Short-term done', ['Short-term Fix Completed', 'shortFixDone']),
+        col('Long-term responsible', ['Long-term Fix Responsible', 'longFixResponsible']),
+        col('Long-term done', ['Long-term Fix Completed', 'longFixDone']),
         col('Due date', ['Due Date', 'dueDate']),
         col('CAR status', ['Status', 'status']),
         col('Effective', ['Effective', 'effective']),
@@ -451,6 +481,7 @@
         col('Expiry', ['Expiry', 'expiry']),
         col('Certificate no.', ['Certificate No.', 'certificateNo']),
         col('Competency checked', ['Competency Checked', 'competencyChecked']),
+        col('Trainee sign-off', ['Trainee Sign-off', 'signOff']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Authorised by', ['Authorised By', 'authName']),
         col('Notes', ['Notes', 'notes'])
@@ -465,6 +496,96 @@
         col('Health declaration', ['Health Declaration', 'healthDeclaration']),
         col('Hygiene briefing', ['Hygiene Briefing', 'hygieneBriefed']),
         col('Host', ['Host', 'host']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      chemauth: [
+        col('Authorised person', ['Authorised Person', 'authorisedPerson']),
+        col('Storage', ['Storage (Y/N)', 'authStorage']),
+        col('Handling', ['Handling (Y/N)', 'authHandling']),
+        col('Application', ['Application (Y/N)', 'authApplication']),
+        col('Disposal', ['Disposal (Y/N)', 'authDisposal']),
+        col("Supervisor's signature", ["Supervisor's Signature", 'supervisorSignOff']),
+        col('Date', ['Date', 'date']),
+        col('Responsible for chemicals', ['Person Responsible For Chemicals', 'responsiblePerson']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      bait: [
+        col('Date', ['Date', 'date']),
+        col('Area / station', ['Area / Bait Station', 'areaStation']),
+        col('Result', ['Result', 'result']),
+        col('Action taken', ['Action Taken', 'actionTaken']),
+        col('Checked by', ['Checked By', 'checkedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      pestsighting: [
+        col('Date', ['Date', 'date']),
+        col('Location', ['Location of Sighting', 'location']),
+        col('Pest / activity', ['Pest Sighted / Activity', 'pest']),
+        col('Reported by', ['Name of Person Reporting', 'reportedBy']),
+        col('Action taken', ['Action Taken', 'actionTaken']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      complaint: [
+        col('Complaint no.', ['Complaint Number', 'complaintNo']),
+        col('Received', ['Date and Time Received', 'receivedAt']),
+        col('Received by', ['Received By', 'receivedBy']),
+        col('Customer', ['Customer / Complainant', 'customer']),
+        col('Produce', ['Produce / Variety', 'produce']),
+        col('Lot code', ['Batch, Lot or Date Code', 'lotCode']),
+        col('Type', ['Complaint Type', 'complaintType']),
+        col('Immediate risk', ['Immediate Risk?', 'immediateRisk']),
+        col('Details', ['Details of Feedback or Complaint', 'details']),
+        col('Immediate action', ['Immediate Action Taken', 'immediateAction']),
+        col('CAR no.', ['CAR Number', 'carNumber']),
+        col('Status', ['Complaint Status', 'status']),
+        col('Closed by', ['Closed By', 'closedBy']),
+        col('Date closed', ['Date Closed', 'dateClosed']),
+        col('Authorised by', ['Authorised By', 'authName']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      packing: [
+        col('Packing date', ['Packing Date', 'date']),
+        col('Pack type', ['Pack Type', 'packType']),
+        col('Packaging', ['Packaging Material', 'packagingMaterial']),
+        col('Supplier', ['Supplier Business Name', 'supplier']),
+        col('Receival date', ['Receival Date', 'receivalDate']),
+        col('Batch ID', ['Batch ID Code', 'batchId']),
+        col('Quantity', ['Quantity / Units', 'quantity']),
+        col('Customer / destination', ['Customer and/or Destination', 'destination']),
+        col('Dispatch date', ['Dispatch Date', 'dispatchDate']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      process: [
+        col('Date', ['Date', 'date']),
+        col('Equipment', ['Equipment', 'equipment']),
+        col('Chemical', ['Chemical Name', 'chemicalName']),
+        col('Start', ['Start Time', 'startTime']),
+        col('Finish', ['Finish Time', 'finishTime']),
+        col('Product treated', ['Product Treated', 'productTreated']),
+        col('Rate', ['Rate of Application', 'rate']),
+        col('Qty applied', ['Quantity Applied', 'quantityApplied']),
+        col('Contact (s)', ['Contact Time (secs)', 'contactTime']),
+        col('Results', ['Monitoring Results', 'monitoringResults']),
+        col('Adjustments', ['Process Adjustments', 'adjustments']),
+        col('Worker', ['Name of Worker', 'worker']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      compost: [
+        col('Date', ['Date', 'date']),
+        col('Entry', ['Entry Type', 'entryType']),
+        col('Batch ID', ['Batch ID', 'batchId']),
+        col('Site / pile', ['Treatment Site / Pile ID', 'site']),
+        col('Time', ['Time', 'time']),
+        col('Stage', ['Cycle / Stage', 'stage']),
+        col('Temp (°C)', ['Temperature (°C)', 'temperature'], true),
+        col('Action', ['Turn / Process Action', 'action']),
+        col('Other readings', ['Other Readings, Deviations and Actions', 'otherReadings']),
+        col('Operator', ['Operator', 'operator']),
+        col('Decision', ['Batch Decision and Conditions', 'decision']),
+        col('Reviewed by', ['Reviewed By', 'reviewedBy']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Notes', ['Notes', 'notes'])
       ]
@@ -562,7 +683,7 @@
     }
 
     function rowDate(row) {
-      var raw = firstValue(row, ['Date', 'date', 'Date Raised', 'dateRaised', 'Timestamp', 'timestamp', 'Saved On Phone', 'savedOnPhone']);
+      var raw = firstValue(row, ['Date', 'date', 'Date Raised', 'dateRaised', 'Packing Date', 'Timestamp', 'timestamp', 'Saved On Phone', 'savedOnPhone']);
       var match = String(raw || '').match(/\d{4}-\d{2}-\d{2}/);
       return match ? match[0] : '';
     }
@@ -994,13 +1115,13 @@
 
     // Farm default from config.json (network-first, last copy kept for offline).
     // A manual override is kept until "Use farm default".
-    var farmConfig = { SYNC_URL: '', SYNC_KEY: '' };
+    // The sync key is never read from config.json (the repository is public).
+    var farmConfig = { SYNC_URL: '' };
 
     function normalizeFarmConfig(raw) {
       raw = raw || {};
       return {
-        SYNC_URL: String(raw.SYNC_URL || raw.syncUrl || '').trim(),
-        SYNC_KEY: String(raw.SYNC_KEY || raw.syncKey || '').trim()
+        SYNC_URL: String(raw.SYNC_URL || raw.syncUrl || '').trim()
       };
     }
 
@@ -1021,7 +1142,7 @@
 
     function readCachedFarmConfig() {
       try { return normalizeFarmConfig(JSON.parse(localStorage.getItem('kinaginFarmConfig') || 'null')); }
-      catch (e) { return { SYNC_URL: '', SYNC_KEY: '' }; }
+      catch (e) { return { SYNC_URL: '' }; }
     }
 
     function applyFarmConfig(cfg, options) {
@@ -1034,13 +1155,6 @@
         if ((localStorage.getItem('kinaginSyncUrl') || '').trim() !== cfg.SYNC_URL) {
           if (cfg.SYNC_URL) localStorage.setItem('kinaginSyncUrl', cfg.SYNC_URL);
           else localStorage.removeItem('kinaginSyncUrl');
-        }
-        if (options.forceDefault || cfg.SYNC_KEY) {
-          var current = (localStorage.getItem('kinaginSyncToken') || '').trim();
-          if (current !== cfg.SYNC_KEY) {
-            if (cfg.SYNC_KEY) localStorage.setItem('kinaginSyncToken', cfg.SYNC_KEY);
-            else localStorage.removeItem('kinaginSyncToken');
-          }
         }
       } catch (e) {}
       return true;
@@ -1063,6 +1177,8 @@
       if (el) {
         try { el.value = localStorage.getItem('kinaginSyncUrl') || ''; } catch (e) { el.value = ''; }
       }
+      var keyEl = document.getElementById('syncKey');
+      if (keyEl) keyEl.value = getSyncToken();
       refreshFarmConfigStatus();
     }
 
@@ -1106,20 +1222,26 @@
     }
 
     function getSyncToken() {
+      var el = typeof document !== 'undefined' ? document.getElementById('syncKey') : null;
+      var typed = el ? el.value.trim() : '';
+      if (typed) return typed;
       try { return (localStorage.getItem('kinaginSyncToken') || '').trim(); } catch (e) { return ''; }
     }
 
     function saveUrl() {
       var url = (document.getElementById('syncUrl').value || '').trim();
       var farmUrl = farmConfig.SYNC_URL || '';
-      var token = '';
-      try { token = (localStorage.getItem('kinaginSyncToken') || '').trim(); } catch (e) {}
-      var farmKey = farmConfig.SYNC_KEY || '';
-      if (farmUrl && (url !== farmUrl || token !== farmKey)) setManualSyncOverride(true);
+      var keyEl = document.getElementById('syncKey');
+      var token = keyEl ? (keyEl.value || '').trim() : '';
+      if (farmUrl && url !== farmUrl) setManualSyncOverride(true);
       else setManualSyncOverride(false);
       try {
         if (!url) localStorage.removeItem('kinaginSyncUrl');
         else localStorage.setItem('kinaginSyncUrl', url);
+        if (keyEl) {
+          if (token) localStorage.setItem('kinaginSyncToken', token);
+          else localStorage.removeItem('kinaginSyncToken');
+        }
       } catch (e) {}
       refreshFarmConfigStatus();
     }
@@ -1364,6 +1486,7 @@
         if (item.error || !payload || payload.status === 'error') {
           failTypes.push(SHEET_TITLES[item.type] || item.type);
           if (payload && payload.message) errorMessage = payload.message;
+          if (payload && (payload.code === 'key' || payload.code === 'nokey')) errorMessage = payload.message + ' (enter the farm sync key above and load again)';
           return;
         }
         okTypes += 1;
@@ -1414,6 +1537,11 @@
       setLoading('Loading records from the Google Sheet…');
       return fetchSheetTypes(url, FORM_ORDER).then(function (results) {
         var anyOk = results.some(function (r) { return r.payload && r.payload.status !== 'error'; });
+        var keyReply = results.filter(function (r) { return r.payload && (r.payload.code === 'key' || r.payload.code === 'nokey'); })[0];
+        if (!anyOk && keyReply) {
+          applyLocalFallback(keyReply.payload.message + ' Enter the farm sync key above (the same key as on the phones) and load again. Showing records saved on this device instead.');
+          return;
+        }
         if (!anyOk) {
           applyLocalFallback('No reply from the sheet. Showing records saved on this phone instead. If the sheet should be available, redeploy the Apps Script (Deploy → Manage deployments → New version) and check the URL ends with /exec.');
           return;

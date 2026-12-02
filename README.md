@@ -8,16 +8,28 @@ Field records:
 - Insect Reports (trap counts, photo, exotic pest hotline prompt)
 - Irrigation Records
 - Fertiliser Applications (fertigation, spreading, foliar, compost – saved to the Fertigation tab)
-- Harvesting Records (lot ID, crew, bin checks and withholding period check)
+- Harvesting Records (lot ID, crew, bin checks, withholding period check, earliest harvest date, packing date and release for sale)
+- Compost Treatment (S12 treatment record: batch start, monitoring readings, verification)
 - Diesel & Petrol
 
+Packing shed:
+- Packing Record (P27: packaging, batch ID, customer and dispatch)
+- Process Monitoring (P26 process monitoring record)
+
 Freshcare registers and logs (🔒 = needs an admin's name + PIN, see “PIN access” below):
-- 🔒 Chemical Stock (received, used, disposed, stocktake)
-- 🔒 Calibration
-- 🔒 Maintenance & Cleaning
-- 🔒 Corrective Actions & Complaints
+- 🔒 Chemical Stock (received, used, disposed, stocktake; permit number and expiry, container size)
+- 🔒 Chemical Authorisation (S11: who may store, handle, apply and dispose of chemicals)
+- 🔒 Calibration (equipment ID and location)
+- 🔒 Maintenance & Cleaning (including slashing / mowing by block)
+- 🔒 Corrective Actions
+- 🔒 Complaints (M4 complaint record; updates use the same complaint number)
 - 🔒 Training Register
+- Bait Station Check and Pest Sighting (S19, open to everyone)
 - Visitor Sign-in (open to everyone)
+
+Postharvest chemicals (P24), water treatment (S13) and livestock records are not used on this farm (N/A), so they have no form.
+
+**Sign-offs.** Spray (applicator), Fertiliser (operator), Harvesting (recorder) and Training (trainee) end with a sign-off box. The person ticks “I confirm…”, and the record stores their name and the time on the phone, for example `Wayne – confirmed on phone 2026-12-02 07:15`. There is no drawn signature. Chemical Authorisation records the authorising admin the same way (`… – authorised on phone …`).
 
 ## Employee names
 The name dropdowns on every form (Applicator, Operator, Recorded by, Calibrated by, Done by, Responsible person, Verified by, Host, Record completed by, and the Picker / crew and Trainee suggestions) come from an **Employees** tab in the Sheet. There is one shared list for all of those fields.
@@ -26,12 +38,12 @@ The Apps Script creates the tab if it is missing (or run `ensureEmployeesSheet` 
 - Edit a name in place (for example changing “John S” to the full surname). Phones pick up the new list the next time the app is opened with signal (also when it comes online or you return to it).
 - `Active`: leave blank or `yes` for a current person; `no` hides them from the dropdowns. Names already saved on existing records are not changed.
 - Until a phone has fetched the tab, it uses the built-in list so the forms still work offline. After that, the cached list is used offline too.
-- If you set `KINAGIN_TOKEN`, the employee list needs the sync key, the same as the Users tab.
+- The employee list needs the sync key, the same as the Users tab.
 
 The PIN name picker still comes from the **Users** tab, not this list.
 
-## PIN access (Chemical Stock, Calibration, Maintenance, Corrective Actions, Training)
-Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol) and Visitor Sign-in stay open to everyone. The five registers above show a 🔒 and need an authorised person's name and PIN to open and to submit.
+## PIN access (Chemical Stock, Chemical Authorisation, Calibration, Maintenance, Corrective Actions, Complaints, Training)
+Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol) and Visitor Sign-in stay open to everyone. The registers marked 🔒 above show a 🔒 and need an authorised person's name and PIN to open and to submit.
 
 **Users tab.** The Apps Script creates a **Users** tab in the Sheet (if it is missing) with the columns `Name`, `PIN`, `Role`, `Active`.
 - `PIN`: 4 to 8 digits. The PIN column is plain text so a leading zero is kept.
@@ -40,9 +52,9 @@ Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol)
 - Until at least one user is added, a locked form shows “No PIN users set up yet – add them in the Users tab of the Sheet”. Add yourself first as an `admin`.
 
 **How it works**
-- PINs stay in the Sheet. Phones download `{name, role, hash}` only (`GET <web app url>?action=users`), where `hash` is a salted SHA-256 of the name + PIN. The salt is created once and kept in the script property `KINAGIN_PIN_SALT`. The list is kept on the phone, so **unlocking works fully offline**. A 4-digit PIN can still be guessed by someone who has the hash list, so treat this as a sign-off control, not bank security. If you set `KINAGIN_TOKEN`, the user list needs the sync key too.
+- PINs stay in the Sheet. Phones download `{name, role, hash}` only (`GET <web app url>?action=users`), where `hash` is a salted SHA-256 of the name + PIN. The salt is created once and kept in the script property `KINAGIN_PIN_SALT`. The list is kept on the phone, so **unlocking works fully offline**. A 4-digit PIN can still be guessed by someone who has the hash list, so treat this as a sign-off control, not bank security. The user list needs the sync key too.
 - Opening a locked form shows a name picker and a PIN pad. The form stays unlocked while it is open, and locks when you leave it or after 15 minutes without use. After 5 wrong PINs there is a 30 second wait.
-- Each locked-form record stores who unlocked it (`authName`) and fills / locks **Record completed by** with that name. The Sheet gets an **Authorised By** column at the end of the five locked tabs.
+- Each locked-form record stores who unlocked it (`authName`) and fills / locks **Record completed by** with that name. The Sheet gets an **Authorised By** column at the end of the locked tabs.
 - **The Sheet checks too.** Every locked-form record carries the name and the PIN hash (queued offline records too). The Apps Script rejects it unless it matches an *active admin* in the Users tab. Rejected records are **not lost**: they stay on the phone, show a red “REJECTED by Google Sheet” badge with the reason in View Saved Records, and the home banner counts them. They are not retried automatically; fix the Users tab and tap **Sync now** (the other records keep syncing as normal). Records that already reached the Sheet are never checked again, so duplicates are still skipped.
 - To change which forms are locked, edit `LOCKED_FORMS` at the top of the script in `index.html` **and** `LOCKED_TYPES` at the top of `GoogleAppsScript.js` (the Sheet’s list is the one that is enforced).
 - If a PIN is changed in the Sheet, a record already queued on a phone with the old PIN will be rejected; re-enter it.
@@ -58,7 +70,14 @@ When you change the Apps Script, use **Deploy → Manage deployments → Edit (p
 
 A different address can still be saved under **Cloud Sync Settings** on one phone (or on the report page). Tap **Use farm default** to go back to the address in `config.json`.
 
-Optional sync key: in the Apps Script editor open Project Settings → Script Properties, add `KINAGIN_TOKEN` with a secret value, then enter the same value as the **Sync key** on each phone (and on the computer used for `report.html`). Without the property, any phone with the URL can send records. This repository is public, so leave `SYNC_KEY` in `config.json` empty unless you accept that the key would be visible to anyone.
+### Sync key (required from Apps Script version 5)
+The Web App URL is public (it is in `config.json`), so the Sheet only accepts records, and only returns data, when the request carries the farm sync key.
+- The key is a Script Property called `KINAGIN_TOKEN` (Apps Script editor → Project Settings → Script Properties). Use a long random value, for example 20+ letters and digits.
+- Each phone stores the key itself: **Cloud Sync Settings → Farm sync key (required) → Save**. The report page has its own **Sync key** box (**Save URL and key**). The key is kept in that browser only.
+- **The key is never put in this repository.** `config.json` holds only the URL; the app no longer reads a `SYNC_KEY` from it.
+- If the property is not set, the script refuses everything (“fails closed”). If a phone has no key or the wrong key, the Sheet refuses the record, the phone **keeps** it (status “failed”), shows “Sync key missing or wrong” with a **Cloud Sync Settings** button, and sends it on the next **Sync now** after the key is fixed. Nothing is lost.
+- `?ping=1` stays open and reports `tokenRequired` and whether a key is configured (never the key itself).
+- To change the key: change the Script Property, then enter the new key on every phone and on the report page.
 
 ## How to use on a phone
 1. Open the GitHub Pages link.
@@ -127,11 +146,29 @@ Apps Script (version 2)
 Report page
 - New report types, correct HTML escaping, local dates, and the sync key when one is set.
 
-## After merging this update
+### December 2026 – FSQ5 records and sync key (form version `FSQ5-2026.12b`, cache `kinagin-v13`, Apps Script version 5)
+- **Sync key required** (see “Sync key” above).
+- **New forms:** Chemical Authorisation 🔒, Complaints 🔒, Bait Station Check, Pest Sighting, Packing Record, Process Monitoring, Compost Treatment. Each has its own tab; the columns follow the order of the matching FSQ5 form so a tab can be copied straight onto the form.
+- **New fields:** spray, fertiliser, harvest and training sign-offs (name + time on the phone); fertiliser exclusion period; harvest earliest harvest date, packing date and release for sale; chemical permit number / expiry and container size; calibration equipment ID and location; maintenance slashing / mowing by block; corrective action completion and responsibility.
+- New columns are only added at the **end** of the existing tabs, so old rows and old phones keep working.
+- Offline queue, PIN locks and duplicate protection work the same on the new forms.
+- **Excel export:** `tools/fsq5-export` fills the official Freshcare FSQ5 Excel templates from the Sheet (see its README).
+
+## After merging this update (version 5 rollout)
+Phones with the new app keep working against the old (version 4) script, which ignores the key, so the app can update first. Do the steps in this order:
+1. Merge the pull request. GitHub Pages republishes the app within a few minutes.
+2. Open the Google Sheet → Extensions → Apps Script → **Project Settings → Script Properties → Add script property**: name `KINAGIN_TOKEN`, value = a new long random key. Keep the key somewhere safe (not in the repo, not in the Sheet).
+3. In the editor, replace all of the code with the new `GoogleAppsScript.js` and save.
+4. **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.** Use the same deployment so the URL in `config.json` stays the same.
+5. On each phone: open the app with signal, close it fully and open it again (cache `kinagin-v13`). Open **Cloud Sync Settings**, enter the key in **Farm sync key (required)**, tap **Save**, then go to **View Saved Records** and tap **Sync now**. Records saved while the key was missing are sent now.
+6. On the computer used for reports: open `report.html`, enter the key in **Sync key** and tap **Save URL and key**.
+7. Check the new tabs appear in the Sheet after the first record of each new form.
+
+### Earlier update steps (version 2)
 1. Merge the pull request. GitHub Pages republishes the app within a few minutes.
 2. Open the Google Sheet → Extensions → Apps Script. Replace all of the code with the new `GoogleAppsScript.js`, then save.
 3. **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy.** Do not create a new deployment, or the URL would change. If the URL does change, paste the new one into `config.json` once; phones update themselves.
-4. Paste the current Web App URL into `SYNC_URL` in `config.json` if it is not already there. Optional: add the `KINAGIN_TOKEN` script property and enter the same sync key on each phone (do not put the key in `config.json` unless you accept it being public).
+4. Paste the current Web App URL into `SYNC_URL` in `config.json` if it is not already there. (From version 5 the `KINAGIN_TOKEN` sync key is required; see the version 5 rollout above. Never put the key in `config.json`.)
 5. On each phone, open the app with signal, close it fully and open it again so the new version (cache `kinagin-v8`) loads. Check the new forms appear.
 6. On each phone, open **View Saved Records** and tap **Sync now**. Older records show “Older record – not confirmed” until the version 2 script confirms them; duplicates are skipped by the sheet.
 7. Only use **Clear All Data** after every record shows “In Google Sheet”, or after exporting.
