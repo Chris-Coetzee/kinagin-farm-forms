@@ -5,88 +5,995 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kinagin Farm – Print Reports</title>
   <style>
-    body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
-    .container { max-width: 1100px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-    h1 { color: #2d6a4f; }
-    .controls { background: #e8f5e9; padding: 15px; border-radius: 6px; margin-bottom: 20px; }
-    label { display: inline-block; margin: 6px 8px 6px 0; font-weight: bold; }
-    select, input, button { padding: 8px 12px; margin: 4px 8px 4px 0; font-size: 14px; }
-    input[type="url"] { width: min(100%, 520px); }
-    button { background: #2d6a4f; color: white; border: none; border-radius: 4px; cursor: pointer; }
-    button:hover { background: #1b4332; }
-    .print-btn { background: #1565c0; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 13px; vertical-align: top; }
-    th { background: #2d6a4f; color: white; }
-    tr:nth-child(even) { background: #f9f9f9; }
-    .error { color: #8a1f11; background: #fdecea; padding: 10px; border-radius: 6px; }
-    @media print {
-      .controls, button, .no-print { display: none; }
-      body { background: white; margin: 0; }
-      .container { box-shadow: none; max-width: none; }
+    :root {
+      --green: #2d6a4f;
+      --green-dark: #1b4332;
+      --green-soft: #e8f5e9;
+      --ink: #1a1a1a;
+      --muted: #555;
+      --line: #d0d5d2;
+      --err-bg: #fdecea;
+      --err-ink: #8a1f11;
+      --warn-bg: #fff6e0;
+      --warn-ink: #6a4b00;
     }
-    .note { color: #666; font-size: 13px; margin: 8px 0 0; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      margin: 20px;
+      background: #f5f5f5;
+      color: var(--ink);
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      background: white;
+      padding: 20px 22px 28px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+    }
+    h1 { color: var(--green); margin: 0 0 4px; font-size: 1.6rem; }
+    .business { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .controls {
+      background: var(--green-soft);
+      padding: 14px 16px;
+      border-radius: 6px;
+      margin: 16px 0 18px;
+    }
+    .controls .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 0 0 8px; }
+    .controls .row:last-child { margin-bottom: 0; }
+    label { font-weight: bold; font-size: 13px; display: block; margin: 0 0 3px; }
+    .field { display: flex; flex-direction: column; min-width: 0; }
+    .field.grow { flex: 1 1 220px; }
+    select, input[type="date"], input[type="text"], input[type="search"], input[type="url"], button {
+      padding: 8px 12px;
+      font-size: 14px;
+      border: 1px solid #b7c4bc;
+      border-radius: 4px;
+      background: #fff;
+    }
+    input[type="url"] { min-width: min(100%, 420px); width: 100%; }
+    input[type="search"] { min-width: 180px; }
+    .checks { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding-bottom: 4px; }
+    .checks label { font-weight: normal; display: flex; align-items: center; gap: 6px; margin: 0; }
+    button {
+      background: var(--green);
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: var(--green-dark); }
+    button.secondary { background: #1565c0; }
+    button.secondary:hover { background: #0d47a1; }
+    button.ghost { background: #fff; color: var(--green-dark); border: 1px solid var(--green); }
+    button.ghost:hover { background: #f3faf5; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .presets button { padding: 7px 10px; font-weight: 600; }
+    .presets button[aria-pressed="true"] { background: var(--green-dark); box-shadow: inset 0 0 0 1px #0b2b1c; }
+    .source-banner {
+      display: none;
+      padding: 8px 12px;
+      border-radius: 6px;
+      margin: 0 0 14px;
+      font-size: 14px;
+    }
+    .source-banner.show { display: block; }
+    .source-banner.sheet { background: #e7f4ec; color: #14532d; }
+    .source-banner.local { background: var(--warn-bg); color: var(--warn-ink); }
+    .source-banner.mixed { background: #e8f1fb; color: #0d3a66; }
+    .source-banner.error { background: var(--err-bg); color: var(--err-ink); }
+    .error { color: var(--err-ink); background: var(--err-bg); padding: 10px 12px; border-radius: 6px; }
+    .note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+    .app-link { font-size: 13px; }
+    .app-link a { color: var(--green); }
+    .report-head h2 { color: var(--green-dark); margin: 0 0 6px; font-size: 1.25rem; }
+    .filter-summary, .printed-on, .report-counts { margin: 0 0 6px; font-size: 14px; color: #333; }
+    .totals { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+    .total-chip {
+      background: var(--green-soft);
+      border: 1px solid #c5ddd0;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .form-section { margin: 18px 0 22px; }
+    .form-section h3 { margin: 0 0 8px; color: var(--green-dark); font-size: 1.05rem; }
+    .empty-form { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+    .table-wrap { overflow-x: auto; margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; font-size: 13px; vertical-align: top; }
+    th { background: var(--green); color: white; font-weight: 600; white-space: nowrap; }
+    tr:nth-child(even) { background: #f7f9f8; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    td.nowrap, th.nowrap { white-space: nowrap; }
+    .status {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .status.synced { background: #e7f4ec; color: #14532d; }
+    .status.pending, .status.sent, .status.waiting { background: var(--warn-bg); color: var(--warn-ink); }
+    .status.failed, .status.rejected { background: var(--err-bg); color: var(--err-ink); }
+    .status.local { background: #eee; color: #333; }
+    .thumb { height: 72px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid #eee; }
+    .thumb.signature { height: 48px; max-width: 140px; }
+    .photo-omitted { color: var(--muted); font-size: 12px; font-style: italic; }
+    .sync-error { display: block; font-weight: normal; font-size: 11px; margin-top: 3px; color: var(--err-ink); }
+
+    @media print {
+      body { background: white; margin: 0; color: #000; }
+      .container { box-shadow: none; max-width: none; padding: 0; border-radius: 0; }
+      .no-print, button, .controls, .app-link { display: none !important; }
+      .source-banner { display: none !important; }
+      h1 { font-size: 16pt; color: #000; margin: 0 0 2mm; }
+      .business { color: #000; font-size: 11pt; font-weight: 700; }
+      .report-head h2 { color: #000; font-size: 13pt; margin: 3mm 0 2mm; }
+      .filter-summary, .printed-on, .report-counts { font-size: 9pt; margin: 0 0 1.5mm; }
+      .totals { margin: 1.5mm 0 3mm; gap: 2mm; }
+      .total-chip {
+        background: none;
+        border: 1px solid #444;
+        border-radius: 0;
+        padding: 1mm 2.5mm;
+        font-size: 9pt;
+      }
+      .form-section { margin: 5mm 0; break-inside: avoid; }
+      .form-section h3 { color: #000; font-size: 11pt; }
+      .table-wrap { overflow: visible; }
+      table { font-size: 8.5pt; width: 100%; }
+      th, td { border: 1px solid #444; padding: 1.4mm 1.8mm; }
+      th {
+        background: #e8e8e8 !important;
+        color: #000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      thead { display: table-header-group; }
+      tfoot { display: table-footer-group; }
+      tr { break-inside: avoid; page-break-inside: avoid; }
+      tr:nth-child(even) { background: #f4f4f4 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .thumb { height: 16mm; max-width: 24mm; }
+      .thumb.signature { height: 10mm; max-width: 28mm; }
+      .status { border: 1px solid #444; background: none !important; color: #000 !important; }
+    }
+
+    @page {
+      size: A4 landscape;
+      margin: 12mm 10mm 14mm 10mm;
+      @bottom-center {
+        content: "Seth Investment Pty Ltd – Kinagin Farm  ·  Page " counter(page);
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8pt;
+        color: #333;
+      }
+    }
+  </style>
+  <style id="printOrientation">
+    @page { size: A4 landscape; margin: 12mm 10mm 14mm 10mm; }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>Kinagin Farm – Printable Reports</h1>
-    <p class="note no-print">Loads the real rows from your Google Sheet. The farm default sync address is filled in automatically when it is set in config.json. You can still paste a different Web App URL and save it.</p>
+    <p class="business no-print" id="businessLine">Seth Investment Pty Ltd – Kinagin Farm</p>
+    <h1 class="no-print">Printable Reports</h1>
+    <p class="note no-print">For Freshcare audits and on-farm review. Loads rows from your Google Sheet, or from records saved on this phone if the sheet cannot be reached. The farm default sync address is filled in automatically when it is set in config.json. You can still paste a different Web App URL and save it.</p>
+    <p class="note app-link no-print"><a href="./index.html">Back to farm forms</a></p>
 
     <div class="controls no-print">
-      <div>
-        <label for="syncUrl">Web App URL</label>
-        <input type="url" id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec">
-        <button type="button" onclick="saveUrl()">Save URL</button>
-        <button type="button" onclick="useFarmDefault()">Use farm default</button>
-        <p class="note" id="farmConfigStatus"></p>
+      <div class="row">
+        <div class="field grow">
+          <label for="syncUrl">Web App URL</label>
+          <input type="url" id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+        </div>
+        <button type="button" class="ghost" id="saveUrlBtn">Save URL</button>
+        <button type="button" class="ghost" id="useFarmDefaultBtn">Use farm default</button>
+        <p class="note" id="farmConfigStatus" style="flex-basis:100%; margin:4px 0 0;"></p>
       </div>
-      <div>
-        <label for="reportType">Report Type</label>
-        <select id="reportType">
-          <option value="spray">Spray Records</option>
-          <option value="insect">Insect Reports</option>
-          <option value="irrigation">Irrigation</option>
-          <option value="fertigation">Fertigation</option>
-          <option value="harvest">Harvesting</option>
-          <option value="fuel">Diesel &amp; Petrol</option>
-          <option value="chemical">Chemical Stock</option>
-          <option value="calibration">Calibration</option>
-          <option value="maintenance">Maintenance &amp; Cleaning</option>
-          <option value="car">Corrective Actions</option>
-          <option value="training">Training Register</option>
-          <option value="visitor">Visitor Log</option>
-        </select>
-        <label for="fromDate">From</label>
-        <input type="date" id="fromDate">
-        <label for="toDate">To</label>
-        <input type="date" id="toDate">
-        <button type="button" onclick="loadRecords()">Load records</button>
-        <button type="button" class="print-btn" onclick="window.print()">Print Report</button>
+      <div class="row">
+        <div class="field">
+          <label for="reportType">Form</label>
+          <select id="reportType"></select>
+        </div>
+        <div class="field">
+          <label>Date range</label>
+          <div class="presets" id="datePresets" role="group" aria-label="Date range">
+            <button type="button" data-preset="today">Today</button>
+            <button type="button" data-preset="week">This week</button>
+            <button type="button" data-preset="month" aria-pressed="true">This month</button>
+            <button type="button" data-preset="custom">Custom</button>
+          </div>
+        </div>
+        <div class="field" id="fromWrap">
+          <label for="fromDate">From</label>
+          <input type="date" id="fromDate">
+        </div>
+        <div class="field" id="toWrap">
+          <label for="toDate">To</label>
+          <input type="date" id="toDate">
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="blockFilter">Block</label>
+          <select id="blockFilter"><option value="">All blocks</option></select>
+        </div>
+        <div class="field">
+          <label for="personFilter">Person</label>
+          <select id="personFilter"><option value="">Anyone</option></select>
+        </div>
+        <div class="field grow">
+          <label for="searchFilter">Search</label>
+          <input type="search" id="searchFilter" placeholder="Product, notes, lot ID, visitor…" autocomplete="off">
+        </div>
+      </div>
+      <div class="row">
+        <div class="checks">
+          <label><input type="checkbox" id="includePhotos"> Include photos and signatures</label>
+          <label><input type="checkbox" id="landscapePrint" checked> Landscape (better for wide tables)</label>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" id="loadBtn">Load records</button>
+        <button type="button" class="secondary" id="printBtn">Print report</button>
+        <button type="button" class="ghost" id="csvBtn">Export CSV</button>
       </div>
     </div>
 
+    <div id="sourceBanner" class="source-banner" role="status"></div>
     <div id="reportArea">
-      <p>Choose a report, then click Load records. The Web App URL is filled from the farm default when it is set.</p>
+      <p>Choose a form and date range, then click Load records. The Web App URL is filled from the farm default when it is set. If the sheet is unreachable, records saved on this phone are used instead.</p>
     </div>
   </div>
 
   <script>
-    const titles = {
+  (function (global) {
+    var BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
+    var STORE_KEY = 'kinaginRecords';
+    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'chemical', 'calibration', 'maintenance', 'car', 'training', 'visitor'];
+    var TITLES = {
       spray: 'Spray Records',
       insect: 'Insect Reports',
       irrigation: 'Irrigation',
-      fertigation: 'Fertiliser Applications (Fertigation tab)',
+      fertigation: 'Fertiliser Applications',
       harvest: 'Harvesting',
       fuel: 'Diesel & Petrol',
       chemical: 'Chemical Stock',
       calibration: 'Calibration',
       maintenance: 'Maintenance & Cleaning',
-      car: 'Corrective Actions',
+      car: 'Corrective Actions & Complaints',
       training: 'Training Register',
-      visitor: 'Visitor Log'
+      visitor: 'Visitor Sign-in'
+    };
+    var SHEET_TITLES = {
+      spray: 'Spray Records', insect: 'Insect Reports', irrigation: 'Irrigation',
+      fertigation: 'Fertigation', harvest: 'Harvesting', fuel: 'Diesel & Petrol',
+      chemical: 'Chemical Stock', calibration: 'Calibration',
+      maintenance: 'Maintenance & Cleaning', car: 'Corrective Actions',
+      training: 'Training Register', visitor: 'Visitor Log'
     };
 
+    function col(label, keys, numeric) {
+      return { label: label, keys: keys, numeric: !!numeric };
+    }
+
+    var COLUMNS = {
+      spray: [
+        col('Date', ['Date', 'date']),
+        col('Start', ['Start Time', 'startTime']),
+        col('Finish', ['Finish Time', 'finishTime']),
+        col('Block', ['Block', 'block']),
+        col('Crop', ['Crop', 'crop']),
+        col('Spray type', ['Spray Type', 'sprayType']),
+        col('Products', ['Products', 'Product', 'product']),
+        col('Batches', ['Batches', 'Batch', 'batch']),
+        col('Rates', ['Rates', 'Rate', 'rate']),
+        col('WHP (days)', ['Withholding Periods', 'whp']),
+        col('Earliest harvest', ['Earliest Harvest Date', 'ehd']),
+        col('Target', ['Target Pests', 'Target', 'target']),
+        col('Sprayer', ['Sprayer', 'Equipment', 'equipment']),
+        col('Wind', ['Wind', 'wind']),
+        col('Volume (L)', ['Total Volume (L)', 'totalVolume'], true),
+        col('Area (ha)', ['Area (ha)', 'areaHa'], true),
+        col('Applicator', ['Applicator', 'applicator']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Authorised by', ['Authorised By', 'authName']),
+        col('Notes', ['Notes', 'notes']),
+        col('Photo', ['Photo', 'photo'])
+      ],
+      insect: [
+        col('Date', ['Date', 'date']),
+        col('Block', ['Block', 'block']),
+        col('Crop', ['Crop', 'crop']),
+        col('Trap ID', ['Trap ID', 'trapId']),
+        col('Insects', ['Insects', 'Pest', 'pest']),
+        col('Counts', ['Counts', 'Count', 'count']),
+        col('Exotic suspected', ['Exotic Pest Suspected', 'exoticSuspected']),
+        col('Hotline reported', ['Reported To Hotline', 'hotlineReported']),
+        col('Recorded by', ['Recorded By', 'recorder']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes']),
+        col('Photo', ['Photo', 'photo'])
+      ],
+      irrigation: [
+        col('Date', ['Date', 'date']),
+        col('Block', ['Block', 'block']),
+        col('Crop', ['Crop', 'crop']),
+        col('Duration (hrs)', ['Duration (hrs)', 'duration'], true),
+        col('Volume', ['Volume', 'volume'], true),
+        col('Method', ['Method', 'method']),
+        col('Water source', ['Water Source', 'waterSource']),
+        col('Operator', ['Operator', 'operator']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      fertigation: [
+        col('Date', ['Date', 'date']),
+        col('Block', ['Block', 'block']),
+        col('Crop', ['Crop', 'crop']),
+        col('Product', ['Product', 'product']),
+        col('Batch', ['Batch', 'batch']),
+        col('Rate', ['Rate', 'rate']),
+        col('Qty applied', ['Quantity Applied', 'quantityApplied']),
+        col('Method', ['Method', 'method']),
+        col('Equipment', ['Equipment', 'equipmentUsed']),
+        col('Wind', ['Wind', 'wind']),
+        col('Operator', ['Operator', 'operator']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      harvest: [
+        col('Date', ['Date', 'date']),
+        col('Block', ['Block', 'block']),
+        col('Crop', ['Crop', 'crop']),
+        col('Variety', ['Variety', 'variety']),
+        col('Lot ID', ['Lot ID', 'lotId']),
+        col('Bin numbers', ['Bin Numbers', 'binNumbers']),
+        col('Bins', ['Quantity', 'quantity'], true),
+        col('Weight (kg)', ['Weight (kg)', 'weightKg'], true),
+        col('Destination', ['Destination', 'destination']),
+        col('Customer', ['Customer', 'customer']),
+        col('Picker / crew', ['Picker / Crew', 'crew']),
+        col('WHP check', ['WHP Check', 'whpCheck']),
+        col('Recorded by', ['Recorded By', 'recorder']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      fuel: [
+        col('Date', ['Date', 'date']),
+        col('Fuel type', ['Fuel Type', 'fuelType']),
+        col('Vehicle', ['Vehicle', 'Equipment', 'equipment']),
+        col('Filled from', ['Filled From', 'fillSource']),
+        col('Litres', ['Litres', 'litres'], true),
+        col('Opening', ['Opening Total', 'openingTotal'], true),
+        col('Closing', ['Closing Total', 'closingTotal'], true),
+        col('Meter gap (L)', ['Meter Gap (L)', 'meterGap'], true),
+        col('Hours / odo', ['Hours/Odo', 'hours']),
+        col('Filled by', ['Filled By', 'operator']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes']),
+        col('Signature', ['Signature', 'signature'])
+      ],
+      chemical: [
+        col('Date', ['Date', 'date']),
+        col('Movement', ['Movement', 'movement']),
+        col('Product', ['Product', 'product']),
+        col('APVMA', ['APVMA No.', 'apvma']),
+        col('Batch', ['Batch', 'batch']),
+        col('Expiry', ['Expiry', 'expiry']),
+        col('Quantity', ['Quantity', 'quantity'], true),
+        col('Unit', ['Unit', 'unit']),
+        col('Supplier', ['Supplier', 'supplier']),
+        col('Location', ['Storage Location', 'location']),
+        col('Stock after', ['Stock After', 'stockAfter']),
+        col('Disposal', ['Disposal Method', 'disposalMethod']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Authorised by', ['Authorised By', 'authName']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      calibration: [
+        col('Date', ['Date', 'date']),
+        col('Equipment', ['Equipment', 'equipment']),
+        col('Method', ['Method', 'method']),
+        col('Target', ['Target Output', 'targetOutput'], true),
+        col('Measured', ['Measured Output', 'measuredOutput'], true),
+        col('Unit', ['Unit', 'unit']),
+        col('Variance (%)', ['Variance (%)', 'variancePct'], true),
+        col('Result', ['Result', 'result']),
+        col('Action taken', ['Action Taken', 'actionTaken']),
+        col('Next due', ['Next Due', 'nextDue']),
+        col('Calibrated by', ['Calibrated By', 'calibratedBy']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Authorised by', ['Authorised By', 'authName']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      maintenance: [
+        col('Date', ['Date', 'date']),
+        col('Activity', ['Activity', 'activity']),
+        col('Equipment / area', ['Equipment / Area', 'equipmentArea']),
+        col('Details', ['Details', 'details']),
+        col('Chemicals used', ['Chemicals Used', 'chemicalsUsed']),
+        col('Tools accounted', ['Tools Accounted For', 'toolsAccounted']),
+        col('Area left clean', ['Area Left Clean', 'areaClean']),
+        col('Done by', ['Done By', 'doneBy']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Authorised by', ['Authorised By', 'authName']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      car: [
+        col('Date raised', ['Date Raised', 'Date', 'date']),
+        col('Source', ['Source', 'source']),
+        col('Problem', ['Problem', 'problem']),
+        col('Root cause', ['Root Cause', 'rootCause']),
+        col('Short-term fix', ['Short-term Fix', 'shortFix']),
+        col('Long-term fix', ['Long-term Fix', 'longFix']),
+        col('Responsible', ['Responsible', 'responsible']),
+        col('Due date', ['Due Date', 'dueDate']),
+        col('CAR status', ['Status', 'status']),
+        col('Effective', ['Effective', 'effective']),
+        col('Verified by', ['Verified By', 'verifiedBy']),
+        col('Date verified', ['Date Verified', 'verifiedDate']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Authorised by', ['Authorised By', 'authName']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      training: [
+        col('Date', ['Date', 'date']),
+        col('Trainee', ['Trainee', 'trainee']),
+        col('Topic', ['Topic', 'topic']),
+        col('Trainer', ['Trainer / Provider', 'trainer']),
+        col('Expiry', ['Expiry', 'expiry']),
+        col('Certificate no.', ['Certificate No.', 'certificateNo']),
+        col('Competency checked', ['Competency Checked', 'competencyChecked']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Authorised by', ['Authorised By', 'authName']),
+        col('Notes', ['Notes', 'notes'])
+      ],
+      visitor: [
+        col('Date', ['Date', 'date']),
+        col('Visitor', ['Visitor', 'visitorName']),
+        col('Company', ['Company', 'company']),
+        col('Purpose', ['Purpose', 'purpose']),
+        col('Time in', ['Time In', 'timeIn']),
+        col('Time out', ['Time Out', 'timeOut']),
+        col('Health declaration', ['Health Declaration', 'healthDeclaration']),
+        col('Hygiene briefing', ['Hygiene Briefing', 'hygieneBriefed']),
+        col('Host', ['Host', 'host']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
+      ]
+    };
+
+    var TOTAL_FIELDS = {
+      spray: [
+        { label: 'Spray volume', keys: ['Total Volume (L)', 'totalVolume'], unit: 'L' },
+        { label: 'Area sprayed', keys: ['Area (ha)', 'areaHa'], unit: 'ha' }
+      ],
+      fuel: [
+        { label: 'Fuel used', keys: ['Litres', 'litres'], unit: 'L', groupKeys: ['Fuel Type', 'fuelType'] }
+      ],
+      harvest: [
+        { label: 'Harvest weight', keys: ['Weight (kg)', 'weightKg'], unit: 'kg' }
+      ],
+      irrigation: [
+        { label: 'Irrigation duration', keys: ['Duration (hrs)', 'duration'], unit: 'hrs' },
+        { label: 'Water volume', keys: ['Volume', 'volume'], unit: '' }
+      ]
+    };
+
+    var IMAGE_LABELS = { Photo: 1, Signature: 1, photo: 1, signature: 1 };
+
+    var state = {
+      loaded: false,
+      rows: [],
+      source: '',
+      sourceNote: '',
+      loadError: '',
+      preset: 'month'
+    };
+    function pad2(n) { return String(n).padStart(2, '0'); }
+
+    function localDateString(d) {
+      d = d || new Date();
+      return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    }
+
+    function parseYmd(text) {
+      var m = String(text || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return null;
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    }
+
+    function niceDate(ymd) {
+      var d = parseYmd(ymd);
+      if (!d) return ymd || '';
+      var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+    }
+
+    function niceDateTime(d) {
+      d = d || new Date();
+      var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear() +
+        ', ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ' (Australia/Brisbane)';
+    }
+
+    function datePresetRange(preset, now) {
+      now = now || new Date();
+      var today = localDateString(now);
+      if (preset === 'today') return { from: today, to: today };
+      if (preset === 'week') {
+        var day = now.getDay();
+        var mondayOffset = day === 0 ? -6 : 1 - day;
+        var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + mondayOffset);
+        var sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+        return { from: localDateString(monday), to: localDateString(sunday) };
+      }
+      if (preset === 'month') {
+        var first = new Date(now.getFullYear(), now.getMonth(), 1);
+        var last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        return { from: localDateString(first), to: localDateString(last) };
+      }
+      return { from: '', to: '' };
+    }
+
+    function esc(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function firstValue(obj, keys) {
+      if (!obj) return '';
+      for (var i = 0; i < keys.length; i++) {
+        var v = obj[keys[i]];
+        if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+      }
+      return '';
+    }
+
+    function rowDate(row) {
+      var raw = firstValue(row, ['Date', 'date', 'Date Raised', 'dateRaised', 'Timestamp', 'timestamp', 'Saved On Phone', 'savedOnPhone']);
+      var match = String(raw || '').match(/\d{4}-\d{2}-\d{2}/);
+      return match ? match[0] : '';
+    }
+
+    function parseNumber(value) {
+      if (value === undefined || value === null || value === '') return null;
+      var s = String(value).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+      if (!s) return null;
+      var n = parseFloat(s[0]);
+      return isNaN(n) ? null : n;
+    }
+
+    function formatTotal(n, unit) {
+      if (n === null || n === undefined || isNaN(n)) return '';
+      var rounded = Math.abs(n - Math.round(n)) < 0.005 ? String(Math.round(n)) : String(Math.round(n * 100) / 100);
+      return unit ? rounded + ' ' + unit : rounded;
+    }
+
+    function isImageValue(value, label) {
+      var text = String(value == null ? '' : value);
+      if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(text)) return true;
+      if ((IMAGE_LABELS[label] || /photo|signature/i.test(String(label || ''))) && /^https:\/\/[^\s"'<>]+$/.test(text)) return true;
+      return false;
+    }
+
+    function lookup(row, keys) {
+      if (row && row.values) {
+        var fromValues = firstValue(row.values, keys);
+        if (fromValues !== '') return fromValues;
+      }
+      return firstValue(row, keys);
+    }
+
+    function personOf(row) {
+      return {
+        completedBy: String(lookup(row, ['Completed By', 'completedBy']) || '').trim(),
+        authorisedBy: String(lookup(row, ['Authorised By', 'authName']) || '').trim()
+      };
+    }
+
+    function blockOf(row) {
+      return String(lookup(row, ['Block', 'block']) || '').trim();
+    }
+
+    function syncInfo(row) {
+      var status = String((row && row.syncStatus) || '').toLowerCase();
+      var err = String((row && row.syncError) || '');
+      var rejected = status === 'rejected' || (status === 'failed' && /auth|pin|authoris|denied|not allowed/i.test(err));
+      if (rejected) return { code: 'rejected', label: 'Rejected' };
+      if (status === 'synced') return { code: 'synced', label: 'In Google Sheet' };
+      if (status === 'sent') return { code: 'sent', label: 'Sent, not confirmed' };
+      if (status === 'pending' || status === 'failed') return { code: status === 'failed' ? 'failed' : 'pending', label: 'Unsynced' };
+      if (status === 'local') return { code: 'local', label: 'On this phone only' };
+      if (row && row.fromSheet && !row.fromLocal) return { code: 'synced', label: 'In Google Sheet' };
+      if (status) return { code: 'waiting', label: 'Unsynced' };
+      return { code: '', label: '' };
+    }
+
+    function typeOfRow(row) {
+      return String((row && (row.type || row.Type)) || '').toLowerCase();
+    }
+
+    function recordIdOf(row) {
+      var id = firstValue(row, ['Record ID', 'recordId']);
+      if (id) return String(id);
+      if (row && row.id !== undefined && row.id !== null && row.id !== '') {
+        var t = typeOfRow(row).toUpperCase() || 'REC';
+        return 'KF-' + t + '-' + row.id;
+      }
+      return '';
+    }
+
+    function normalizeSheetRow(type, row) {
+      var values = {};
+      Object.keys(row || {}).forEach(function (k) { values[k] = row[k]; });
+      return {
+        type: type,
+        values: values,
+        date: rowDate(row),
+        block: String(firstValue(row, ['Block']) || '').trim(),
+        completedBy: String(firstValue(row, ['Completed By']) || '').trim(),
+        authorisedBy: String(firstValue(row, ['Authorised By']) || '').trim(),
+        recordId: recordIdOf(row),
+        syncStatus: row.syncStatus || '',
+        syncError: row.syncError || '',
+        fromSheet: true,
+        fromLocal: !!row.fromLocal
+      };
+    }
+
+    function normalizeLocalRecord(rec) {
+      rec = rec || {};
+      var type = typeOfRow(rec);
+      var values = {};
+      Object.keys(rec).forEach(function (k) {
+        if (['syncStatus', 'syncAttempts', 'lastAttempt', 'syncError', 'syncedAt', 'products', 'insects', 'bins', 'photoBlob'].indexOf(k) !== -1) return;
+        values[k] = rec[k];
+      });
+      var map = localToSheetMap(type, rec);
+      Object.keys(map).forEach(function (k) {
+        if (map[k] !== undefined && map[k] !== null && String(map[k]) !== '') values[k] = map[k];
+      });
+      return {
+        type: type,
+        values: values,
+        date: rowDate(rec),
+        block: String(firstValue(rec, ['block', 'Block']) || '').trim(),
+        completedBy: String(firstValue(rec, ['completedBy', 'Completed By']) || '').trim(),
+        authorisedBy: String(firstValue(rec, ['authName', 'Authorised By']) || '').trim(),
+        recordId: recordIdOf(rec),
+        syncStatus: rec.syncStatus || 'local',
+        syncError: rec.syncError || '',
+        fromSheet: false,
+        fromLocal: true
+      };
+    }
+
+    function localToSheetMap(type, d) {
+      var g = function (k) { return d[k] != null ? d[k] : ''; };
+      var map = {
+        'Timestamp': g('timestamp'),
+        'Date': g('date'),
+        'Notes': g('notes'),
+        'Record ID': recordIdOf(d),
+        'Completed By': g('completedBy') || g('applicator') || g('operator') || g('recorder') || '',
+        'Business': g('business'),
+        'Form Version': g('formVersion'),
+        'Saved On Phone': g('savedOnPhone'),
+        'Authorised By': g('authName') || g('authorisedBy') || ''
+      };
+      if (type === 'spray') {
+        map['Start Time'] = g('startTime'); map['Finish Time'] = g('finishTime');
+        map['Block'] = g('block'); map['Crop'] = g('crop'); map['Spray Type'] = g('sprayType');
+        map['Products'] = g('product'); map['Batches'] = g('batch'); map['Rates'] = g('rate');
+        map['Withholding Periods'] = g('whp'); map['Target Pests'] = g('target');
+        map['Sprayer'] = g('equipment'); map['Wind Speed'] = g('windSpeed');
+        map['Wind Direction'] = g('windDirection'); map['Wind'] = g('wind');
+        map['Applicator'] = g('applicator'); map['Total Volume (L)'] = g('totalVolume');
+        map['Tanks'] = g('tanks'); map['Area (ha)'] = g('areaHa'); map['APVMA No.'] = g('apvma');
+        map['Earliest Harvest Date'] = g('ehd'); map['Reason'] = g('reason');
+        map['Temperature (C)'] = g('temperature'); map['Drift Incident'] = g('driftIncident');
+        map['Drift Details'] = g('driftDetails'); map['Photo'] = g('photo');
+      } else if (type === 'insect') {
+        map['Block'] = g('block'); map['Crop'] = g('crop'); map['Trap ID'] = g('trapId');
+        map['Insects'] = g('pest'); map['Counts'] = g('count'); map['Photo'] = g('photo');
+        map['Recorded By'] = g('recorder'); map['Exotic Pest Suspected'] = g('exoticSuspected');
+        map['Reported To Hotline'] = g('hotlineReported');
+      } else if (type === 'irrigation') {
+        map['Block'] = g('block'); map['Crop'] = g('crop'); map['Duration (hrs)'] = g('duration');
+        map['Method'] = g('method'); map['Operator'] = g('operator');
+        map['Water Source'] = g('waterSource'); map['Volume'] = g('volume');
+      } else if (type === 'fertigation') {
+        map['Block'] = g('block'); map['Crop'] = g('crop'); map['Product'] = g('product');
+        map['Rate'] = g('rate'); map['Method'] = g('method'); map['Operator'] = g('operator');
+        map['Batch'] = g('batch'); map['Quantity Applied'] = g('quantityApplied');
+        map['Equipment'] = g('equipmentUsed'); map['Wind'] = g('wind');
+      } else if (type === 'harvest') {
+        map['Block'] = g('block'); map['Bin Owner'] = g('binOwner'); map['Crop'] = g('crop');
+        map['Variety'] = g('variety'); map['Bin Numbers'] = g('binNumbers'); map['Quantity'] = g('quantity');
+        map['Destination'] = g('destination'); map['Recorded By'] = g('recorder');
+        map['Lot ID'] = g('lotId'); map['Picker / Crew'] = g('crew'); map['Weight (kg)'] = g('weightKg');
+        map['Delivery Docket'] = g('docket'); map['Customer'] = g('customer');
+        map['Bins Checked'] = g('binCheck'); map['Block Checked'] = g('blockCheck');
+        map['WHP Check'] = g('whpCheck');
+      } else if (type === 'fuel') {
+        map['Fuel Type'] = g('fuelType'); map['Vehicle'] = g('equipment');
+        map['Opening Total'] = g('openingTotal'); map['Closing Total'] = g('closingTotal');
+        map['Litres'] = g('litres'); map['Hours/Odo'] = g('hours'); map['Filled By'] = g('operator');
+        map['Signature'] = g('signature'); map['Filled From'] = g('fillSource');
+        map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours');
+        map['Meter Gap (L)'] = g('meterGap');
+      } else if (type === 'chemical') {
+        map['Movement'] = g('movement'); map['Product'] = g('product'); map['APVMA No.'] = g('apvma');
+        map['Batch'] = g('batch'); map['Expiry'] = g('expiry'); map['Quantity'] = g('quantity');
+        map['Unit'] = g('unit'); map['Supplier'] = g('supplier'); map['Invoice'] = g('invoice');
+        map['Disposal Method'] = g('disposalMethod'); map['Storage Location'] = g('location');
+        map['Stock After'] = g('stockAfter');
+      } else if (type === 'calibration') {
+        map['Equipment'] = g('equipment'); map['Method'] = g('method');
+        map['Target Output'] = g('targetOutput'); map['Measured Output'] = g('measuredOutput');
+        map['Unit'] = g('unit'); map['Variance (%)'] = g('variancePct'); map['Result'] = g('result');
+        map['Action Taken'] = g('actionTaken'); map['Next Due'] = g('nextDue');
+        map['Calibrated By'] = g('calibratedBy');
+      } else if (type === 'maintenance') {
+        map['Activity'] = g('activity'); map['Equipment / Area'] = g('equipmentArea');
+        map['Details'] = g('details'); map['Chemicals Used'] = g('chemicalsUsed');
+        map['Tools Accounted For'] = g('toolsAccounted'); map['Area Left Clean'] = g('areaClean');
+        map['Done By'] = g('doneBy');
+      } else if (type === 'car') {
+        map['Date Raised'] = g('date'); map['Source'] = g('source'); map['Problem'] = g('problem');
+        map['Root Cause'] = g('rootCause'); map['Occurred Before'] = g('occurredBefore');
+        map['Short-term Fix'] = g('shortFix'); map['Long-term Fix'] = g('longFix');
+        map['Responsible'] = g('responsible'); map['Due Date'] = g('dueDate');
+        map['Status'] = g('status'); map['Effective'] = g('effective');
+        map['Verified By'] = g('verifiedBy'); map['Date Verified'] = g('verifiedDate');
+      } else if (type === 'training') {
+        map['Trainee'] = g('trainee'); map['Topic'] = g('topic'); map['Trainer / Provider'] = g('trainer');
+        map['Expiry'] = g('expiry'); map['Certificate No.'] = g('certificateNo');
+        map['Competency Checked'] = g('competencyChecked');
+      } else if (type === 'visitor') {
+        map['Visitor'] = g('visitorName'); map['Company'] = g('company'); map['Purpose'] = g('purpose');
+        map['Time In'] = g('timeIn'); map['Time Out'] = g('timeOut');
+        map['Health Declaration'] = g('healthDeclaration'); map['Hygiene Briefing'] = g('hygieneBriefed');
+        map['Host'] = g('host');
+      }
+      return map;
+    }
+
+    function isUnsyncedLocal(rec) {
+      var s = String((rec && rec.syncStatus) || '');
+      return s !== 'synced';
+    }
+
+    function mergeSources(sheetRows, localRecords, sheetOk) {
+      var out = [];
+      var seen = {};
+      (sheetRows || []).forEach(function (row) {
+        if (row.recordId) seen[row.recordId] = row;
+        out.push(row);
+      });
+      (localRecords || []).forEach(function (rec) {
+        var n = rec && rec.values ? rec : normalizeLocalRecord(rec);
+        if (n.recordId && seen[n.recordId]) {
+          var existing = seen[n.recordId];
+          existing.fromLocal = true;
+          if (n.syncStatus) existing.syncStatus = n.syncStatus;
+          if (n.syncError) existing.syncError = n.syncError;
+          if (!existing.authorisedBy && n.authorisedBy) existing.authorisedBy = n.authorisedBy;
+          if (!existing.completedBy && n.completedBy) existing.completedBy = n.completedBy;
+          return;
+        }
+        if (!sheetOk || isUnsyncedLocal(n)) {
+          if (n.recordId) seen[n.recordId] = n;
+          out.push(n);
+        }
+      });
+      out.sort(function (a, b) {
+        var da = a.date || '';
+        var db = b.date || '';
+        if (da !== db) return da < db ? 1 : -1;
+        return String(a.recordId || '') < String(b.recordId || '') ? 1 : -1;
+      });
+      return out;
+    }
+
+    function blockMatches(row, block) {
+      if (!block) return true;
+      var value = blockOf(row);
+      if (!value) return false;
+      var wanted = String(block).trim().toLowerCase();
+      return value.toLowerCase().split(/\s*,\s*/).some(function (part) {
+        return part === wanted || part.indexOf(wanted) !== -1 || wanted.indexOf(part) !== -1;
+      });
+    }
+
+    function personMatches(row, person) {
+      if (!person) return true;
+      var wanted = String(person).trim().toLowerCase();
+      var p = personOf(row);
+      return p.completedBy.toLowerCase() === wanted || p.authorisedBy.toLowerCase() === wanted;
+    }
+
+    function searchHaystack(row) {
+      var parts = [];
+      var values = row.values || row;
+      Object.keys(values).forEach(function (k) {
+        if (IMAGE_LABELS[k] || /photo|signature/i.test(k)) return;
+        var v = values[k];
+        if (v == null || typeof v === 'object') return;
+        var s = String(v);
+        if (s.indexOf('data:image/') === 0) return;
+        parts.push(s);
+      });
+      parts.push(row.type || '', row.completedBy || '', row.authorisedBy || '', row.block || '', row.recordId || '');
+      return parts.join(' ').toLowerCase();
+    }
+
+    function applyFilters(rows, filters) {
+      filters = filters || {};
+      var type = filters.type || 'all';
+      var from = filters.from || '';
+      var to = filters.to || '';
+      var block = filters.block || '';
+      var person = filters.person || '';
+      var q = String(filters.search || '').trim().toLowerCase();
+      return (rows || []).filter(function (row) {
+        if (type && type !== 'all' && typeOfRow(row) !== type) return false;
+        var d = row.date || rowDate(row);
+        if (d) {
+          if (from && d < from) return false;
+          if (to && d > to) return false;
+        }
+        if (!blockMatches(row, block)) return false;
+        if (!personMatches(row, person)) return false;
+        if (q && searchHaystack(row).indexOf(q) === -1) return false;
+        return true;
+      });
+    }
+
+    function computeTotals(rows) {
+      var chips = [{ label: 'Records', value: String((rows || []).length) }];
+      var byType = {};
+      (rows || []).forEach(function (row) {
+        var t = typeOfRow(row);
+        if (!byType[t]) byType[t] = [];
+        byType[t].push(row);
+      });
+      Object.keys(TOTAL_FIELDS).forEach(function (type) {
+        var list = byType[type] || [];
+        if (!list.length) return;
+        TOTAL_FIELDS[type].forEach(function (spec) {
+          var groups = {};
+          var any = false;
+          var sum = 0;
+          list.forEach(function (row) {
+            var n = parseNumber(lookup(row, spec.keys));
+            if (n === null) return;
+            any = true;
+            sum += n;
+            if (spec.groupKeys) {
+              var g = String(lookup(row, spec.groupKeys) || 'Other').trim() || 'Other';
+              groups[g] = (groups[g] || 0) + n;
+            }
+          });
+          if (!any) return;
+          if (spec.groupKeys && Object.keys(groups).length) {
+            Object.keys(groups).sort().forEach(function (g) {
+              chips.push({ label: spec.label + ' · ' + g, value: formatTotal(groups[g], spec.unit), type: type });
+            });
+          }
+          chips.push({ label: spec.label, value: formatTotal(sum, spec.unit), type: type, total: sum, unit: spec.unit });
+        });
+      });
+      return chips;
+    }
+
+    function csvEscape(value) {
+      var s = String(value == null ? '' : value);
+      if (s.indexOf('data:image/') === 0) s = 'attached';
+      if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    }
+
+    function toCsv(rows, type, includePhotos) {
+      var types = type && type !== 'all' ? [type] : FORM_ORDER.filter(function (t) {
+        return (rows || []).some(function (r) { return typeOfRow(r) === t; });
+      });
+      var lines = [];
+      types.forEach(function (t, idx) {
+        var cols = visibleColumns(t, includePhotos, rows);
+        var subset = (rows || []).filter(function (r) { return typeOfRow(r) === t; });
+        if (idx) lines.push('');
+        lines.push(csvEscape('Form') + ',' + csvEscape(TITLES[t] || t));
+        lines.push(['Form'].concat(cols.map(function (c) { return csvEscape(c.label); })).concat(['Status', 'Record ID']).join(','));
+        subset.forEach(function (row) {
+          var cells = [csvEscape(TITLES[t] || t)];
+          cols.forEach(function (c) {
+            var v = lookup(row, c.keys);
+            if (isImageValue(v, c.label)) v = (String(v).indexOf('https://') === 0) ? v : 'attached';
+            cells.push(csvEscape(v));
+          });
+          cells.push(csvEscape(syncInfo(row).label));
+          cells.push(csvEscape(row.recordId || ''));
+          lines.push(cells.join(','));
+        });
+      });
+      return lines.join('\r\n');
+    }
+
+    function visibleColumns(type, includePhotos, rows) {
+      var cols = (COLUMNS[type] || []).slice();
+      cols = cols.filter(function (c) {
+        var typeRows = (rows || []).filter(function (r) { return typeOfRow(r) === type; });
+        if (IMAGE_LABELS[c.label] || /photo|signature/i.test(c.label)) {
+          if (!includePhotos) return false;
+          return typeRows.some(function (r) { return lookup(r, c.keys); });
+        }
+        if (c.label === 'Authorised by') {
+          return typeRows.some(function (r) { return personOf(r).authorisedBy; });
+        }
+        return true;
+      });
+      return cols;
+    }
+    function uniqueSorted(values) {
+      var seen = {};
+      var out = [];
+      (values || []).forEach(function (v) {
+        var s = String(v || '').trim();
+        if (!s) return;
+        var key = s.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        out.push(s);
+      });
+      out.sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: 'base' }); });
+      return out;
+    }
+
+    function collectBlocks(rows) {
+      var values = [];
+      (rows || []).forEach(function (row) {
+        blockOf(row).split(/\s*,\s*/).forEach(function (part) { values.push(part); });
+      });
+      return uniqueSorted(values);
+    }
+
+    function collectPeople(rows) {
+      var values = [];
+      (rows || []).forEach(function (row) {
+        var p = personOf(row);
+        if (p.completedBy) values.push(p.completedBy);
+        if (p.authorisedBy) values.push(p.authorisedBy);
+      });
+      return uniqueSorted(values);
+    }
+
+    function loadLocalRecords() {
+      try {
+        if (typeof localStorage === 'undefined') return [];
+        var raw = localStorage.getItem(STORE_KEY) || '[]';
+        var list = JSON.parse(raw);
+        return Array.isArray(list) ? list : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+
+    // Farm default from config.json (network-first, last copy kept for offline).
+    // A manual override is kept until "Use farm default".
     var farmConfig = { SYNC_URL: '', SYNC_KEY: '' };
 
     function normalizeFarmConfig(raw) {
@@ -98,12 +1005,14 @@
     }
 
     function isManualSyncOverride() {
-      return localStorage.getItem('kinaginSyncManual') === '1';
+      try { return localStorage.getItem('kinaginSyncManual') === '1'; } catch (e) { return false; }
     }
 
     function setManualSyncOverride(on) {
-      if (on) localStorage.setItem('kinaginSyncManual', '1');
-      else localStorage.removeItem('kinaginSyncManual');
+      try {
+        if (on) localStorage.setItem('kinaginSyncManual', '1');
+        else localStorage.removeItem('kinaginSyncManual');
+      } catch (e) {}
     }
 
     function cacheFarmConfig(cfg) {
@@ -121,22 +1030,24 @@
       farmConfig = cfg;
       if (!options.forceDefault && isManualSyncOverride()) return false;
       if (!cfg.SYNC_URL && !options.forceDefault) return false;
-      if ((localStorage.getItem('kinaginSyncUrl') || '').trim() !== cfg.SYNC_URL) {
-        if (cfg.SYNC_URL) localStorage.setItem('kinaginSyncUrl', cfg.SYNC_URL);
-        else localStorage.removeItem('kinaginSyncUrl');
-      }
-      if (options.forceDefault || cfg.SYNC_KEY) {
-        const current = (localStorage.getItem('kinaginSyncToken') || '').trim();
-        if (current !== cfg.SYNC_KEY) {
-          if (cfg.SYNC_KEY) localStorage.setItem('kinaginSyncToken', cfg.SYNC_KEY);
-          else localStorage.removeItem('kinaginSyncToken');
+      try {
+        if ((localStorage.getItem('kinaginSyncUrl') || '').trim() !== cfg.SYNC_URL) {
+          if (cfg.SYNC_URL) localStorage.setItem('kinaginSyncUrl', cfg.SYNC_URL);
+          else localStorage.removeItem('kinaginSyncUrl');
         }
-      }
+        if (options.forceDefault || cfg.SYNC_KEY) {
+          var current = (localStorage.getItem('kinaginSyncToken') || '').trim();
+          if (current !== cfg.SYNC_KEY) {
+            if (cfg.SYNC_KEY) localStorage.setItem('kinaginSyncToken', cfg.SYNC_KEY);
+            else localStorage.removeItem('kinaginSyncToken');
+          }
+        }
+      } catch (e) {}
       return true;
     }
 
     function refreshFarmConfigStatus() {
-      const el = document.getElementById('farmConfigStatus');
+      var el = document.getElementById('farmConfigStatus');
       if (!el) return;
       if (!farmConfig.SYNC_URL) {
         el.textContent = 'No farm default is set yet. Paste the Web App URL used in Cloud Sync Settings, or add it to config.json.';
@@ -148,7 +1059,10 @@
     }
 
     function fillUrlField() {
-      document.getElementById('syncUrl').value = localStorage.getItem('kinaginSyncUrl') || '';
+      var el = document.getElementById('syncUrl');
+      if (el) {
+        try { el.value = localStorage.getItem('kinaginSyncUrl') || ''; } catch (e) { el.value = ''; }
+      }
       refreshFarmConfigStatus();
     }
 
@@ -157,7 +1071,7 @@
         if (!res.ok) throw new Error('config ' + res.status);
         return res.json();
       }).then(function (raw) {
-        const cfg = normalizeFarmConfig(raw);
+        var cfg = normalizeFarmConfig(raw);
         cacheFarmConfig(cfg);
         return cfg;
       }).catch(function () {
@@ -174,7 +1088,7 @@
     }
 
     function useFarmDefault() {
-      const cfg = farmConfig.SYNC_URL ? farmConfig : readCachedFarmConfig();
+      var cfg = farmConfig.SYNC_URL ? farmConfig : readCachedFarmConfig();
       if (!cfg.SYNC_URL) {
         alert('No farm default is set yet. Paste the Web App URL into config.json on GitHub, then reload this page once with signal.');
         return;
@@ -184,134 +1098,456 @@
       fillUrlField();
     }
 
-    fillUrlField();
-    window.kinaginFarmConfigReady = loadAndApplyFarmConfig();
-
-    function localDateString(d) {
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    function getSyncUrl() {
+      var el = typeof document !== 'undefined' ? document.getElementById('syncUrl') : null;
+      var typed = el ? el.value.trim() : '';
+      if (typed) return typed;
+      try { return (localStorage.getItem('kinaginSyncUrl') || '').trim(); } catch (e) { return ''; }
     }
-    const today = localDateString(new Date());
-    document.getElementById('toDate').value = today;
-    const monthAgo = new Date();
-    monthAgo.setDate(monthAgo.getDate() - 30);
-    document.getElementById('fromDate').value = localDateString(monthAgo);
+
+    function getSyncToken() {
+      try { return (localStorage.getItem('kinaginSyncToken') || '').trim(); } catch (e) { return ''; }
+    }
 
     function saveUrl() {
-      const url = document.getElementById('syncUrl').value.trim();
-      const farmUrl = farmConfig.SYNC_URL || '';
-      const token = (localStorage.getItem('kinaginSyncToken') || '').trim();
-      const farmKey = farmConfig.SYNC_KEY || '';
+      var url = (document.getElementById('syncUrl').value || '').trim();
+      var farmUrl = farmConfig.SYNC_URL || '';
+      var token = '';
+      try { token = (localStorage.getItem('kinaginSyncToken') || '').trim(); } catch (e) {}
+      var farmKey = farmConfig.SYNC_KEY || '';
       if (farmUrl && (url !== farmUrl || token !== farmKey)) setManualSyncOverride(true);
       else setManualSyncOverride(false);
-      if (!url) {
-        localStorage.removeItem('kinaginSyncUrl');
-        refreshFarmConfigStatus();
-        return;
-      }
-      localStorage.setItem('kinaginSyncUrl', url);
+      try {
+        if (!url) localStorage.removeItem('kinaginSyncUrl');
+        else localStorage.setItem('kinaginSyncUrl', url);
+      } catch (e) {}
       refreshFarmConfigStatus();
     }
 
-    function esc(value) {
-      return String(value == null ? '' : value)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    function rowDate(row) {
-      const raw = row.Date || row.date || row.Timestamp || '';
-      const match = String(raw).match(/\d{4}-\d{2}-\d{2}/);
-      return match ? match[0] : '';
-    }
-
-    function render(type, from, to, payload) {
-      const area = document.getElementById('reportArea');
-      if (!payload || payload.status === 'error') {
-        area.innerHTML = '<p class="error">' + esc(payload && payload.message ? payload.message : 'Could not load records.') + '</p>';
-        return;
-      }
-      let rows = payload.rows || [];
-      rows = rows.filter(function (row) {
-        const d = rowDate(row);
-        if (!d) return true;
-        if (from && d < from) return false;
-        if (to && d > to) return false;
-        return true;
+    function jsonp(url, timeoutMs) {
+      timeoutMs = timeoutMs || 20000;
+      return new Promise(function (resolve, reject) {
+        var cbName = 'kinaginReportCb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+        var script = document.createElement('script');
+        var timer = setTimeout(function () {
+          cleanup();
+          reject(new Error('timeout'));
+        }, timeoutMs);
+        function cleanup() {
+          clearTimeout(timer);
+          try { delete global[cbName]; } catch (e) { global[cbName] = undefined; }
+          if (script.parentNode) script.parentNode.removeChild(script);
+        }
+        global[cbName] = function (data) {
+          cleanup();
+          resolve(data);
+        };
+        script.onerror = function () {
+          cleanup();
+          reject(new Error('network'));
+        };
+        script.src = url + (url.indexOf('?') === -1 ? '?' : '&') + 'callback=' + cbName;
+        document.body.appendChild(script);
       });
-      const headers = (payload.headers && payload.headers.length) ? payload.headers : (rows[0] ? Object.keys(rows[0]) : []);
-      let html = '<h2>' + esc(titles[type] || type) + '</h2>';
-      html += '<p>Period: ' + esc(from || 'start') + ' to ' + esc(to || 'end') + ' · ' + rows.length + ' record' + (rows.length === 1 ? '' : 's') + '</p>';
+    }
+
+    function typeUrl(base, type) {
+      var join = base.indexOf('?') === -1 ? '?' : '&';
+      var token = getSyncToken();
+      return base + join + 'type=' + encodeURIComponent(type) + (token ? '&token=' + encodeURIComponent(token) : '');
+    }
+
+    function fetchSheetTypes(base, types) {
+      return Promise.all(types.map(function (type) {
+        return jsonp(typeUrl(base, type), 20000).then(function (payload) {
+          return { type: type, payload: payload };
+        }).catch(function (err) {
+          return { type: type, error: err && err.message ? err.message : 'network' };
+        });
+      }));
+    }
+
+    function currentFilters() {
+      var typeEl = document.getElementById('reportType');
+      var fromEl = document.getElementById('fromDate');
+      var toEl = document.getElementById('toDate');
+      var blockEl = document.getElementById('blockFilter');
+      var personEl = document.getElementById('personFilter');
+      var searchEl = document.getElementById('searchFilter');
+      return {
+        type: typeEl ? typeEl.value : 'all',
+        from: fromEl ? fromEl.value : '',
+        to: toEl ? toEl.value : '',
+        block: blockEl ? blockEl.value : '',
+        person: personEl ? personEl.value : '',
+        search: searchEl ? searchEl.value : '',
+        includePhotos: !!(document.getElementById('includePhotos') && document.getElementById('includePhotos').checked),
+        landscape: !(document.getElementById('landscapePrint') && !document.getElementById('landscapePrint').checked),
+        preset: state.preset
+      };
+    }
+
+    function fillSelect(select, values, allLabel, current) {
+      var keep = current || select.value;
+      select.innerHTML = '<option value="">' + esc(allLabel) + '</option>' +
+        values.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + '</option>'; }).join('');
+      if (keep && values.indexOf(keep) !== -1) select.value = keep;
+    }
+
+    function refreshFilterOptions(rows) {
+      fillSelect(document.getElementById('blockFilter'), collectBlocks(rows), 'All blocks');
+      fillSelect(document.getElementById('personFilter'), collectPeople(rows), 'Anyone');
+    }
+
+    function setPrintOrientation(landscape) {
+      var style = document.getElementById('printOrientation');
+      if (!style) return;
+      var size = landscape ? 'A4 landscape' : 'A4 portrait';
+      style.textContent = '@page { size: ' + size + '; margin: 12mm 10mm 14mm 10mm; }';
+    }
+
+    function filterSummaryText(filters, sourceLabel) {
+      var bits = [];
+      if (filters.from || filters.to) bits.push((filters.from ? niceDate(filters.from) : 'start') + ' – ' + (filters.to ? niceDate(filters.to) : 'end'));
+      else bits.push('All dates');
+      if (filters.preset && filters.preset !== 'custom') {
+        var labels = { today: 'Today', week: 'This week', month: 'This month' };
+        bits[0] = (labels[filters.preset] || filters.preset) + ' (' + bits[0] + ')';
+      }
+      if (filters.block) bits.push('Block: ' + filters.block);
+      if (filters.person) bits.push('Person: ' + filters.person + ' (Completed by / Authorised by)');
+      if (filters.search) bits.push('Search: “' + filters.search + '”');
+      if (sourceLabel) bits.push('Source: ' + sourceLabel);
+      return bits.join('  ·  ');
+    }
+
+    function sourceLabel() {
+      if (state.source === 'sheet') return 'Google Sheet';
+      if (state.source === 'local') return 'This phone (sheet could not be reached)';
+      if (state.source === 'mixed') return 'Google Sheet, plus unsynced records on this phone';
+      if (state.source === 'local-only') return 'This phone (no Web App URL set)';
+      return state.source || 'Unknown';
+    }
+
+    function cellHtml(value, column, includePhotos) {
+      var label = column.label;
+      var text = value == null ? '' : value;
+      if (isImageValue(text, label)) {
+        if (!includePhotos) return '<span class="photo-omitted">On file</span>';
+        var cls = /signature/i.test(label) ? 'thumb signature' : 'thumb';
+        return '<img alt="' + esc(label) + '" class="' + cls + '" src="' + esc(String(text)) + '">';
+      }
+      if (column.numeric) return esc(text);
+      return esc(text);
+    }
+
+    function statusHtml(row) {
+      var info = syncInfo(row);
+      if (!info.code) return '';
+      var html = '<span class="status ' + esc(info.code) + '">' + esc(info.label) + '</span>';
+      if ((info.code === 'rejected' || info.code === 'failed') && row.syncError) {
+        html += '<span class="sync-error">' + esc(row.syncError) + '</span>';
+      }
+      return html;
+    }
+
+    function tableHtml(type, rows, includePhotos) {
+      var cols = visibleColumns(type, includePhotos, rows);
+      if (!rows.length) return '<p class="empty-form">' + esc(TITLES[type] || type) + ' — no records in this period.</p>';
+      var html = '<div class="table-wrap"><table><thead><tr>';
+      cols.forEach(function (c) {
+        var cls = /date|start|finish|time in|time out|^status$/i.test(c.label) ? ' class="nowrap"' : '';
+        html += '<th' + cls + '>' + esc(c.label) + '</th>';
+      });
+      html += '<th>Status</th></tr></thead><tbody>';
+      rows.forEach(function (row) {
+        html += '<tr>';
+        cols.forEach(function (c) {
+          var v = lookup(row, c.keys);
+          var cls = [];
+          if (c.numeric) cls.push('num');
+          if (/date|start|finish|time in|time out|^status$/i.test(c.label)) cls.push('nowrap');
+          html += '<td' + (cls.length ? ' class="' + cls.join(' ') + '"' : '') + '>' + cellHtml(v, c, includePhotos) + '</td>';
+        });
+        html += '<td>' + statusHtml(row) + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+      return html;
+    }
+
+    function totalsHtml(chips) {
+      if (!chips || !chips.length) return '';
+      return '<div class="totals">' + chips.map(function (c) {
+        return '<span class="total-chip">' + esc(c.label) + ': ' + esc(c.value) + '</span>';
+      }).join('') + '</div>';
+    }
+
+    function render() {
+      var area = document.getElementById('reportArea');
+      var banner = document.getElementById('sourceBanner');
+      if (!state.loaded) return;
+      var filters = currentFilters();
+      setPrintOrientation(filters.landscape);
+      var rows = applyFilters(state.rows, filters);
+      var chips = computeTotals(rows);
+      var formTitle = filters.type === 'all' ? 'All forms' : (TITLES[filters.type] || filters.type);
+      var src = sourceLabel();
+
+      var kind = 'sheet';
+      if (state.source === 'local' || state.source === 'local-only') kind = 'local';
+      else if (state.source === 'mixed') kind = 'mixed';
+      else if (state.source === 'error') kind = 'error';
+      banner.className = 'source-banner show no-print ' + kind;
+      banner.textContent = 'Showing records from: ' + src + (state.sourceNote ? '. ' + state.sourceNote : '');
+
+      var html = '<div class="report-head">';
+      html += '<p class="business">' + esc(BUSINESS_NAME) + '</p>';
+      html += '<h2>' + esc(formTitle) + '</h2>';
+      html += '<p class="filter-summary">' + esc(filterSummaryText(filters, src)) + '</p>';
+      html += '<p class="printed-on">Date printed: ' + esc(niceDateTime(new Date())) + '</p>';
+      html += '<p class="report-counts">' + rows.length + ' record' + (rows.length === 1 ? '' : 's') + ' in this view</p>';
+      html += '</div>';
+      html += totalsHtml(chips);
+
+      if (state.loadError && state.source !== 'sheet' && state.source !== 'mixed') {
+        html += '<p class="error no-print">' + esc(state.loadError) + '</p>';
+      }
+
       if (!rows.length) {
-        html += '<p>No records in this date range.</p>';
+        html += '<p>No records match these filters.</p>';
         area.innerHTML = html;
         return;
       }
-      html += '<table><thead><tr>';
-      headers.forEach(function (h) { html += '<th>' + esc(h) + '</th>'; });
-      html += '</tr></thead><tbody>';
-      rows.forEach(function (row) {
-        html += '<tr>';
-        headers.forEach(function (h) {
-          html += '<td>' + cellHtml(row[h], h) + '</td>';
+
+      if (filters.type === 'all') {
+        FORM_ORDER.forEach(function (t) {
+          var subset = rows.filter(function (r) { return typeOfRow(r) === t; });
+          html += '<section class="form-section">';
+          if (!subset.length) {
+            html += '<p class="empty-form">' + esc(TITLES[t]) + ' — no records in this period.</p>';
+          } else {
+            var subChips = computeTotals(subset).filter(function (c) { return c.label !== 'Records'; });
+            html += '<h3>' + esc(TITLES[t]) + ' (' + subset.length + ')</h3>';
+            html += totalsHtml(subChips);
+            html += tableHtml(t, subset, filters.includePhotos);
+          }
+          html += '</section>';
         });
-        html += '</tr>';
-      });
-      html += '</tbody></table>';
+      } else {
+        html += tableHtml(filters.type, rows, filters.includePhotos);
+      }
       area.innerHTML = html;
     }
 
-    function cellHtml(value, header) {
-      const text = String(value == null ? '' : value);
-      const isImage = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(text) ||
-        ((header === 'Photo' || header === 'Signature') && /^https:\/\/[^\s"'<>]+$/.test(text));
-      if (isImage) {
-        const style = header === 'Photo'
-          ? 'height:180px; max-width:260px;'
-          : 'height:70px; max-width:180px; background:#fff;';
-        return '<img alt="' + esc(header || 'image') + '" src="' + esc(text) + '" style="' + style + '">';
+    function setLoading(message) {
+      document.getElementById('reportArea').innerHTML = '<p>' + esc(message) + '</p>';
+    }
+
+    function applyLocalFallback(message) {
+      var local = loadLocalRecords().map(normalizeLocalRecord);
+      state.rows = mergeSources([], local, false);
+      state.loaded = true;
+      state.source = getSyncUrl() ? 'local' : 'local-only';
+      state.sourceNote = message || '';
+      state.loadError = message || '';
+      refreshFilterOptions(state.rows);
+      render();
+    }
+
+    function ingestResults(results) {
+      var sheetRows = [];
+      var okTypes = 0;
+      var failTypes = [];
+      var errorMessage = '';
+      results.forEach(function (item) {
+        var payload = item.payload;
+        if (item.error || !payload || payload.status === 'error') {
+          failTypes.push(SHEET_TITLES[item.type] || item.type);
+          if (payload && payload.message) errorMessage = payload.message;
+          return;
+        }
+        okTypes += 1;
+        (payload.rows || []).forEach(function (row) {
+          sheetRows.push(normalizeSheetRow(item.type, row));
+        });
+      });
+      var local = loadLocalRecords().map(normalizeLocalRecord);
+      var sheetOk = okTypes > 0;
+      state.rows = mergeSources(sheetRows, local, sheetOk);
+      state.loaded = true;
+      var unsyncedAdded = state.rows.some(function (r) { return r.fromLocal && !r.fromSheet; });
+      if (sheetOk && unsyncedAdded) {
+        state.source = 'mixed';
+        state.sourceNote = failTypes.length ? 'Some tabs could not be read: ' + failTypes.join(', ') + '.' : '';
+      } else if (sheetOk) {
+        state.source = 'sheet';
+        state.sourceNote = failTypes.length ? 'Some tabs could not be read: ' + failTypes.join(', ') + '.' : '';
+      } else {
+        state.source = local.length ? 'local' : 'error';
+        state.sourceNote = errorMessage || 'The Google Sheet could not be reached.';
+        state.loadError = state.sourceNote;
       }
-      return esc(text);
+      if (sheetOk) state.loadError = '';
+      refreshFilterOptions(state.rows);
+      render();
     }
 
     function loadRecords() {
       saveUrl();
-      const url = document.getElementById('syncUrl').value.trim();
-      const type = document.getElementById('reportType').value;
-      const from = document.getElementById('fromDate').value;
-      const to = document.getElementById('toDate').value;
-      const area = document.getElementById('reportArea');
+      var url = getSyncUrl();
+      var local = loadLocalRecords();
       if (!url) {
-        area.innerHTML = '<p class="error">No Web App URL is set. Open the app once with signal so it can load the farm default, or paste the URL above.</p>';
+        if (!local.length) {
+          state.loaded = true;
+          state.rows = [];
+          state.source = 'local-only';
+          state.sourceNote = 'Paste the Web App URL to load the Google Sheet, or save records in the app first.';
+          state.loadError = state.sourceNote;
+          document.getElementById('sourceBanner').className = 'source-banner show no-print local';
+          document.getElementById('sourceBanner').textContent = 'Showing records from: this phone (no Web App URL set). ' + state.sourceNote;
+          document.getElementById('reportArea').innerHTML = '<p class="error">No Web App URL is set. Open the app once with signal so it can load the farm default, or paste the Web App URL above. You can also open this page on a phone that already has saved records.</p>';
+          return Promise.resolve();
+        }
+        applyLocalFallback('');
+        return Promise.resolve();
+      }
+      setLoading('Loading records from the Google Sheet…');
+      return fetchSheetTypes(url, FORM_ORDER).then(function (results) {
+        var anyOk = results.some(function (r) { return r.payload && r.payload.status !== 'error'; });
+        if (!anyOk) {
+          applyLocalFallback('No reply from the sheet. Showing records saved on this phone instead. If the sheet should be available, redeploy the Apps Script (Deploy → Manage deployments → New version) and check the URL ends with /exec.');
+          return;
+        }
+        ingestResults(results);
+      });
+    }
+
+    function exportCsv() {
+      if (!state.loaded) {
+        alert('Load records first.');
         return;
       }
-      area.innerHTML = '<p>Loading records from the sheet…</p>';
-      const cbName = 'kinaginReportCb_' + Date.now();
-      const script = document.createElement('script');
-      const timer = setTimeout(function () {
-        cleanup();
-        area.innerHTML = '<p class="error">No reply from the sheet. Redeploy the Apps Script (Deploy → Manage deployments → New version) so reports can be read, then try again.</p>';
-      }, 20000);
-      function cleanup() {
-        clearTimeout(timer);
-        delete window[cbName];
-        if (script.parentNode) script.parentNode.removeChild(script);
-      }
-      window[cbName] = function (data) {
-        cleanup();
-        render(type, from, to, data);
-      };
-      script.onerror = function () {
-        cleanup();
-        area.innerHTML = '<p class="error">Could not reach the Web App URL. Check it ends with /exec and that the deployment access is Anyone.</p>';
-      };
-      const join = url.indexOf('?') === -1 ? '?' : '&';
-      const token = (localStorage.getItem('kinaginSyncToken') || '').trim();
-      script.src = url + join + 'type=' + encodeURIComponent(type) + (token ? '&token=' + encodeURIComponent(token) : '') + '&callback=' + cbName;
-      document.body.appendChild(script);
+      var filters = currentFilters();
+      var rows = applyFilters(state.rows, filters);
+      var csv = '\uFEFF' + toCsv(rows, filters.type, filters.includePhotos);
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      var stamp = localDateString();
+      var slug = filters.type === 'all' ? 'all-forms' : filters.type;
+      a.href = URL.createObjectURL(blob);
+      a.download = 'kinagin-farm-' + slug + '-' + stamp + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        URL.revokeObjectURL(a.href);
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 500);
     }
+
+    function setPreset(preset, applyDates) {
+      state.preset = preset;
+      var buttons = document.querySelectorAll('#datePresets button');
+      buttons.forEach(function (btn) {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-preset') === preset ? 'true' : 'false');
+      });
+      if (applyDates && preset !== 'custom') {
+        var range = datePresetRange(preset);
+        document.getElementById('fromDate').value = range.from;
+        document.getElementById('toDate').value = range.to;
+      }
+      if (state.loaded) render();
+    }
+
+    function onDateInput() {
+      state.preset = 'custom';
+      document.querySelectorAll('#datePresets button').forEach(function (btn) {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-preset') === 'custom' ? 'true' : 'false');
+      });
+      if (state.loaded) render();
+    }
+
+    function fillFormSelect() {
+      var sel = document.getElementById('reportType');
+      sel.innerHTML = '<option value="all">All forms</option>' +
+        FORM_ORDER.map(function (t) { return '<option value="' + t + '">' + esc(TITLES[t]) + '</option>'; }).join('');
+      sel.value = 'all';
+    }
+
+    function bind() {
+      fillFormSelect();
+      document.getElementById('businessLine').textContent = BUSINESS_NAME;
+      var saved = '';
+      try { saved = localStorage.getItem('kinaginSyncUrl') || ''; } catch (e) {}
+      document.getElementById('syncUrl').value = saved;
+      setPreset('month', true);
+      document.getElementById('saveUrlBtn').addEventListener('click', function () { saveUrl(); });
+      document.getElementById('useFarmDefaultBtn').addEventListener('click', function () { useFarmDefault(); });
+      document.getElementById('loadBtn').addEventListener('click', function () { loadRecords(); });
+      document.getElementById('printBtn').addEventListener('click', function () {
+        if (!state.loaded) {
+          loadRecords().then(function () { window.print(); });
+          return;
+        }
+        render();
+        window.print();
+      });
+      document.getElementById('csvBtn').addEventListener('click', exportCsv);
+      document.getElementById('reportType').addEventListener('change', function () { if (state.loaded) render(); });
+      document.getElementById('blockFilter').addEventListener('change', function () { if (state.loaded) render(); });
+      document.getElementById('personFilter').addEventListener('change', function () { if (state.loaded) render(); });
+      document.getElementById('searchFilter').addEventListener('input', function () { if (state.loaded) render(); });
+      document.getElementById('includePhotos').addEventListener('change', function () { if (state.loaded) render(); });
+      document.getElementById('landscapePrint').addEventListener('change', function () {
+        setPrintOrientation(document.getElementById('landscapePrint').checked);
+      });
+      document.getElementById('fromDate').addEventListener('change', onDateInput);
+      document.getElementById('toDate').addEventListener('change', onDateInput);
+      document.getElementById('datePresets').addEventListener('click', function (ev) {
+        var btn = ev.target.closest ? ev.target.closest('button[data-preset]') : null;
+        if (!btn) return;
+        setPreset(btn.getAttribute('data-preset'), true);
+      });
+      setPrintOrientation(true);
+    }
+
+    var api = {
+      BUSINESS_NAME: BUSINESS_NAME,
+      STORE_KEY: STORE_KEY,
+      FORM_ORDER: FORM_ORDER,
+      TITLES: TITLES,
+      COLUMNS: COLUMNS,
+      localDateString: localDateString,
+      datePresetRange: datePresetRange,
+      rowDate: rowDate,
+      parseNumber: parseNumber,
+      formatTotal: formatTotal,
+      normalizeSheetRow: normalizeSheetRow,
+      normalizeLocalRecord: normalizeLocalRecord,
+      mergeSources: mergeSources,
+      applyFilters: applyFilters,
+      computeTotals: computeTotals,
+      toCsv: toCsv,
+      syncInfo: syncInfo,
+      personOf: personOf,
+      blockOf: blockOf,
+      filterSummaryText: filterSummaryText,
+      getState: function () { return state; },
+      setState: function (next) { Object.keys(next || {}).forEach(function (k) { state[k] = next[k]; }); },
+      render: function () { if (typeof document !== 'undefined') render(); },
+      loadRecords: loadRecords,
+      loadLocalRecords: loadLocalRecords
+    };
+
+    global.KinaginReport = api;
+
+    if (typeof document !== 'undefined') {
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+      else bind();
+      window.kinaginFarmConfigReady = loadAndApplyFarmConfig();
+      window.saveUrl = saveUrl;
+      window.useFarmDefault = useFarmDefault;
+    }
+  })(typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));
   </script>
 </body>
 </html>

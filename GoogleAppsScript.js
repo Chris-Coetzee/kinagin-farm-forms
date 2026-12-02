@@ -13,11 +13,20 @@
  *  - optional sync key: set a Script Property called KINAGIN_TOKEN and enter the same
  *    key under Cloud Sync Settings on each phone (leave it unset to allow any phone)
  *
+ * Version 3 adds name + PIN access control for the Freshcare registers and logs:
+ *  - a 'Users' tab (Name, PIN, Role, Active) is created if it is missing. Roles: admin or worker.
+ *    Only an active admin can submit to a locked form (LOCKED_TYPES below).
+ *  - GET ?action=users returns {name, role, hash} for active users, where hash is a salted
+ *    SHA-256 of the PIN. PINs themselves never leave the Sheet.
+ *  - locked-form records must carry authName + authHash matching an active admin, otherwise they
+ *    are rejected with code 'auth' (the phone keeps them and shows the error)
+ *  - an 'Authorised By' column is added at the end of the locked tabs
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 2;
+var SCRIPT_VERSION = 3;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -33,6 +42,13 @@ var SHEET_NAMES = {
   'training': 'Training Register',
   'visitor': 'Visitor Log'
 };
+
+// Forms that need an active admin's name + PIN. Keep in step with LOCKED_FORMS in index.html.
+// (These are the form types, not the tab names.)
+var LOCKED_TYPES = ['chemical', 'calibration', 'maintenance', 'car', 'training'];
+
+var USERS_SHEET = 'Users';
+var USERS_HEADERS = ['Name', 'PIN', 'Role', 'Active'];
 
 // Added to the end of every tab
 var COMMON_TAIL = ['Record ID', 'Completed By', 'Business', 'Form Version', 'Saved On Phone'];
@@ -52,6 +68,8 @@ function doPost(e) {
       return jsonOut({ status: 'error', message: 'Sync key does not match. Check Cloud Sync Settings on the phone.' });
     }
     delete data.token;
+    var authHash = String(data.authHash || '');
+    delete data.authHash; // a hash is checked, never stored
     // Phone-only sync bookkeeping is not stored
     ['syncStatus', 'syncAttempts', 'lastAttempt', 'syncError', 'syncedAt'].forEach(function (k) { delete data[k]; });
 
@@ -63,6 +81,13 @@ function doPost(e) {
 
     if (data.id !== undefined && data.id !== null && data.id !== '' && isDuplicate(ss, data.id)) {
       return jsonOut({ status: 'duplicate', id: data.id, version: SCRIPT_VERSION });
+    }
+
+    if (LOCKED_TYPES.indexOf(type) !== -1) {
+      var denied = checkAuth(ss, data.authName, authHash);
+      if (denied) return jsonOut({ status: 'error', code: 'auth', message: denied, id: data.id, version: SCRIPT_VERSION });
+    } else {
+      delete data.authName;
     }
 
     if (data.photo) data.photo = storeImage(data.photo, type + '-' + (data.id || Date.now()) + '.jpg');
@@ -114,6 +139,93 @@ function doPost(e) {
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+function lockedType(type) {
+  return LOCKED_TYPES.indexOf(String(type)) !== -1;
+}
+
+function normName(name) {
+  return String(name === undefined || name === null ? '' : name).trim().toLowerCase();
+}
+
+/** Creates the Users tab with headings when it is missing. Safe to run by hand from the editor. */
+function ensureUsersSheet(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(USERS_SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(USERS_SHEET);
+    sheet.appendRow(USERS_HEADERS);
+    sheet.getRange(1, 1, 1, USERS_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    // Plain text, so a PIN such as 0123 keeps its leading zero
+    sheet.getRange('B:B').setNumberFormat('@');
+  }
+  return sheet;
+}
+
+/** Random salt, made once and kept in Script Properties. It is sent to phones with the hashes. */
+function getPinSalt() {
+  var props = PropertiesService.getScriptProperties();
+  var salt = props.getProperty('KINAGIN_PIN_SALT');
+  if (!salt) {
+    salt = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('KINAGIN_PIN_SALT', salt);
+  }
+  return salt;
+}
+
+/** Salted SHA-256 (hex). Must match pinHash() in index.html: sha256(salt:name:pin). */
+function hashPin(salt, name, pin) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(salt) + ':' + normName(name) + ':' + String(pin), Utilities.Charset.UTF_8);
+  return bytes.map(function (b) {
+    var v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+}
+
+/** Active users from the Users tab: [{name, pin, role}]. PINs are 4-8 digits; other rows are skipped. */
+function readUsers(ss) {
+  var sheet = ensureUsersSheet(ss);
+  if (sheet.getLastRow() < 2) return [];
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+  var users = [];
+  values.forEach(function (r) {
+    var name = String(r[0] === null || r[0] === undefined ? '' : r[0]).trim();
+    var pin = (r[1] === null || r[1] === undefined) ? '' : String(r[1]).trim();
+    if (typeof r[1] === 'number' && pin.length < 4) pin = ('0000' + pin).slice(-4); // 0123 typed into a number cell
+    if (!name || !/^\d{4,8}$/.test(pin)) return;
+    var role = String(r[2] || '').trim().toLowerCase() === 'admin' ? 'admin' : 'worker';
+    var activeText = String(r[3] === null || r[3] === undefined ? '' : r[3]).trim().toLowerCase();
+    if (['no', 'n', 'false', '0', 'inactive'].indexOf(activeText) !== -1) return; // blank counts as active
+    users.push({ name: name, pin: pin, role: role });
+  });
+  return users;
+}
+
+/** What phones download: no PINs, only salted hashes. */
+function usersForPhone(ss) {
+  var salt = getPinSalt();
+  return readUsers(ss).map(function (u) {
+    return { name: u.name, role: u.role, hash: hashPin(salt, u.name, u.pin) };
+  });
+}
+
+/** Returns '' when authName + authHash belong to an active admin, otherwise the reason for refusing. */
+function checkAuth(ss, authName, authHash) {
+  var name = String(authName || '').trim();
+  if (!name || !authHash) {
+    return 'This form needs a PIN. The record has no name + PIN authorisation. Open the form, enter an admin PIN and save it again.';
+  }
+  var users = readUsers(ss);
+  if (!users.length) return 'No PIN users set up yet. Add them in the Users tab of the Sheet.';
+  var salt = getPinSalt();
+  var sameName = users.filter(function (u) { return normName(u.name) === normName(name); });
+  if (!sameName.length) return 'Not authorised: "' + name + '" is not an active user in the Users tab.';
+  var matched = sameName.filter(function (u) { return hashPin(salt, u.name, u.pin) === String(authHash); });
+  if (!matched.length) return 'Not authorised: the PIN for "' + name + '" does not match the Users tab (was it changed?).';
+  if (!matched.some(function (u) { return u.role === 'admin'; })) return 'Not authorised: "' + name + '" is a worker. Only admins can use this form.';
+  return '';
 }
 
 /** True when FullRecords already holds a record with this id. */
@@ -207,7 +319,7 @@ function getHeadersForType(type) {
     default:
       return ['Timestamp', 'Type', 'Data'].concat(COMMON_TAIL);
   }
-  return base.concat(COMMON_TAIL);
+  return base.concat(COMMON_TAIL, lockedType(type) ? ['Authorised By'] : []);
 }
 
 function buildValueMap(data, type) {
@@ -220,7 +332,8 @@ function buildValueMap(data, type) {
     'Completed By': d('completedBy') || safe(data.applicator || data.operator || data.recorder || ''),
     'Business': d('business'),
     'Form Version': d('formVersion') || 'pre-FSQ5',
-    'Saved On Phone': d('savedOnPhone')
+    'Saved On Phone': d('savedOnPhone'),
+    'Authorised By': lockedType(type) ? d('authName') : ''
   };
   var add = function (obj) { Object.keys(obj).forEach(function (k) { map[k] = obj[k]; }); };
 
@@ -350,8 +463,15 @@ function doGet(e) {
 
     var expected = PropertiesService.getScriptProperties().getProperty('KINAGIN_TOKEN');
     var result;
-    if (params.ping) {
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: !!expected };
+    if (params.action === 'users') {
+      if (expected && String(params.token || '') !== String(expected)) {
+        result = { status: 'error', message: 'Sync key does not match.' };
+      } else {
+        var usersSs = SpreadsheetApp.getActiveSpreadsheet();
+        result = { status: 'ok', version: SCRIPT_VERSION, salt: getPinSalt(), users: usersForPhone(usersSs) };
+      }
+    } else if (params.ping) {
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: !!expected, pinUsers: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (expected && String(params.token || '') !== String(expected)) {

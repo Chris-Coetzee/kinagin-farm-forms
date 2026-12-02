@@ -11,13 +11,30 @@ Field records:
 - Harvesting Records (lot ID, crew, bin checks and withholding period check)
 - Diesel & Petrol
 
-Freshcare registers and logs:
-- Chemical Stock (received, used, disposed, stocktake)
-- Calibration
-- Maintenance & Cleaning
-- Corrective Actions & Complaints
-- Training Register
-- Visitor Sign-in
+Freshcare registers and logs (🔒 = needs an admin's name + PIN, see “PIN access” below):
+- 🔒 Chemical Stock (received, used, disposed, stocktake)
+- 🔒 Calibration
+- 🔒 Maintenance & Cleaning
+- 🔒 Corrective Actions & Complaints
+- 🔒 Training Register
+- Visitor Sign-in (open to everyone)
+
+## PIN access (Chemical Stock, Calibration, Maintenance, Corrective Actions, Training)
+Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol) and Visitor Sign-in stay open to everyone. The five registers above show a 🔒 and need an authorised person's name and PIN to open and to submit.
+
+**Users tab.** The Apps Script creates a **Users** tab in the Sheet (if it is missing) with the columns `Name`, `PIN`, `Role`, `Active`.
+- `PIN`: 4 to 8 digits. The PIN column is plain text so a leading zero is kept.
+- `Role`: `admin` or `worker`. **Only admins can open the locked forms.** Workers can be listed (for later use) but are refused.
+- `Active`: leave blank or `yes` for a current user; `no` switches a person off. Changes reach phones the next time they have signal with the app open (the phone checks when the app opens, when it comes online and when you return to it).
+- Until at least one user is added, a locked form shows “No PIN users set up yet – add them in the Users tab of the Sheet”. Add yourself first as an `admin`.
+
+**How it works**
+- PINs stay in the Sheet. Phones download `{name, role, hash}` only (`GET <web app url>?action=users`), where `hash` is a salted SHA-256 of the name + PIN. The salt is created once and kept in the script property `KINAGIN_PIN_SALT`. The list is kept on the phone, so **unlocking works fully offline**. A 4-digit PIN can still be guessed by someone who has the hash list, so treat this as a sign-off control, not bank security. If you set `KINAGIN_TOKEN`, the user list needs the sync key too.
+- Opening a locked form shows a name picker and a PIN pad. The form stays unlocked while it is open, and locks when you leave it or after 15 minutes without use. After 5 wrong PINs there is a 30 second wait.
+- Each locked-form record stores who unlocked it (`authName`) and fills / locks **Record completed by** with that name. The Sheet gets an **Authorised By** column at the end of the five locked tabs.
+- **The Sheet checks too.** Every locked-form record carries the name and the PIN hash (queued offline records too). The Apps Script rejects it unless it matches an *active admin* in the Users tab. Rejected records are **not lost**: they stay on the phone, show a red “REJECTED by Google Sheet” badge with the reason in View Saved Records, and the home banner counts them. They are not retried automatically; fix the Users tab and tap **Sync now** (the other records keep syncing as normal). Records that already reached the Sheet are never checked again, so duplicates are still skipped.
+- To change which forms are locked, edit `LOCKED_FORMS` at the top of the script in `index.html` **and** `LOCKED_TYPES` at the top of `GoogleAppsScript.js` (the Sheet’s list is the one that is enforced).
+- If a PIN is changed in the Sheet, a record already queued on a phone with the old PIN will be rejected; re-enter it.
 
 ## Cloud Sync (Google Sheets)
 1. Create a Google Sheet and open Extensions → Apps Script.
@@ -38,6 +55,11 @@ Optional sync key: in the Apps Script editor open Project Settings → Script Pr
 3. Use it like a normal app. It works offline after the first load; records wait on the phone and are sent when there is signal.
 
 ## Changelog
+
+### PIN access for the Freshcare registers (cache `kinagin-v11`, Apps Script version 3)
+- Name + PIN needed to open and submit Chemical Stock, Calibration, Maintenance & Cleaning, Corrective Actions and Training Register. Visitor Sign-in stays open.
+- New **Users** tab, **Authorised By** column, `?action=users` endpoint and server-side check (see “PIN access”).
+- After merging: paste the new `GoogleAppsScript.js` into Apps Script, then **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**, fill in the **Users** tab, then open the app once with signal on each phone (close it fully and reopen so `kinagin-v11` loads). Until the script is redeployed the locked forms show “No PIN users set up yet”.
 
 ### December 2026 – Freshcare FSQ5 update (form version `FSQ5-2026.12`)
 Every record
