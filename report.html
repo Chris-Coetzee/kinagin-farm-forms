@@ -126,10 +126,82 @@
     .thumb.signature { height: 48px; max-width: 140px; }
     .photo-omitted { color: var(--muted); font-size: 12px; font-style: italic; }
     .sync-error { display: block; font-weight: normal; font-size: 11px; margin-top: 3px; color: var(--err-ink); }
+    .trap-sheets { margin: 22px 0 8px; }
+    .trap-sheets-title { margin: 0 0 10px; color: var(--green-dark); font-size: 1.05rem; }
+    .trap-sheet {
+      margin: 0 0 28px;
+      padding: 12px 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      break-inside: avoid;
+    }
+    .trap-sheet-line {
+      margin: 0 0 10px;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    .trap-sheet-line .trap-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 14px;
+    }
+    .trap-sheet-line .trap-meta span { white-space: nowrap; }
+    .trap-sheet-line .trap-meta strong { color: var(--muted); font-weight: 600; padding-right: 4px; }
+    .trap-sheet-notes { margin: 4px 0 0; }
+    .trap-photo-frame { width: 100%; }
+    .trap-photo {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      height: min(80vh, 230mm);
+      object-fit: contain;
+      background: #111;
+      border: 1px solid #ddd;
+      cursor: zoom-in;
+    }
+    .photo-lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(0,0,0,0.88);
+      padding: 16px;
+      align-items: center;
+      justify-content: center;
+    }
+    .photo-lightbox.open { display: flex; }
+    .photo-lightbox img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      box-shadow: 0 4px 28px rgba(0,0,0,0.4);
+    }
+    .photo-lightbox button {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: #fff;
+      color: #111;
+    }
 
     @media print {
-      body { background: white; margin: 0; color: #000; }
-      .container { box-shadow: none; max-width: none; padding: 0; border-radius: 0; }
+      html, body {
+        background: white;
+        margin: 0;
+        padding: 0;
+        color: #000;
+        width: 190mm;
+        max-width: 190mm;
+      }
+      .container {
+        box-shadow: none;
+        width: 190mm;
+        max-width: 190mm;
+        margin: 0;
+        padding: 0;
+        border-radius: 0;
+      }
       .no-print, button, .controls, .app-link { display: none !important; }
       .source-banner { display: none !important; }
       h1 { font-size: 16pt; color: #000; margin: 0 0 2mm; }
@@ -162,8 +234,74 @@
       .thumb { height: 16mm; max-width: 24mm; }
       .thumb.signature { height: 10mm; max-width: 28mm; }
       .status { border: 1px solid #444; background: none !important; color: #000 !important; }
+      /* A wide summary table must wrap in portrait, otherwise Chrome
+         shrinks the whole print (including trap photos) to make the table fit. */
+      body.insect-photo-print table { font-size: 7pt; width: 190mm; max-width: 190mm; table-layout: fixed; }
+      body.insect-photo-print th, body.insect-photo-print td {
+        white-space: normal !important;
+        overflow-wrap: break-word;
+        word-break: normal;
+      }
+      .form-section:has(.trap-sheet) { break-inside: auto; page-break-inside: auto; }
+      .trap-sheets { margin: 0; }
+      .trap-sheets-title { color: #000; font-size: 11pt; margin: 4mm 0 0; }
+      .trap-sheet {
+        break-before: page;
+        page-break-before: always;
+        break-inside: avoid;
+        page-break-inside: avoid;
+        margin: 0;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        background: none;
+        width: 190mm;
+        max-width: 190mm;
+      }
+      .trap-sheet-line { margin: 0 0 3mm; font-size: 9pt; }
+      .trap-sheet-line .trap-meta { gap: 1mm 4mm; }
+      .trap-sheet-line .trap-meta strong { color: #333; }
+      .trap-photo-frame {
+        width: 190mm;
+        height: 230mm;
+        overflow: hidden;
+      }
+      .trap-photo {
+        display: block;
+        width: 190mm !important;
+        height: 230mm !important;
+        max-width: 190mm !important;
+        max-height: 230mm !important;
+        object-fit: contain !important;
+        background: none;
+        border: 0;
+        cursor: default;
+      }
+      /* Rotate landscape traps so the long edge follows the page and the photo fills it. */
+      .trap-sheet.landscape-photo .trap-photo-frame {
+        position: relative;
+        width: 190mm;
+        height: 230mm;
+      }
+      .trap-sheet.landscape-photo .trap-photo {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 230mm !important;
+        height: 190mm !important;
+        max-width: none !important;
+        max-height: none !important;
+        transform: translate(-50%, -50%) rotate(90deg);
+        object-fit: contain !important;
+      }
+      .photo-lightbox { display: none !important; }
     }
 
+    /* Page size is set only in #printOrientation so portrait and landscape
+       cannot clash. A clash was laying trap photos out at landscape height
+       (about 168mm) on a portrait sheet. */
+  </style>
+  <style id="printOrientation">
     @page {
       size: A4 landscape;
       margin: 12mm 10mm 14mm 10mm;
@@ -174,9 +312,6 @@
         color: #333;
       }
     }
-  </style>
-  <style id="printOrientation">
-    @page { size: A4 landscape; margin: 12mm 10mm 14mm 10mm; }
   </style>
 </head>
 <body>
@@ -250,6 +385,10 @@
       </div>
     </div>
 
+    <div id="photoLightbox" class="photo-lightbox no-print" hidden>
+      <button type="button" id="photoLightboxClose">Close</button>
+      <img id="photoLightboxImg" alt="Trap photo">
+    </div>
     <div id="sourceBanner" class="source-banner" role="status"></div>
     <div id="reportArea">
       <p>Choose a form and date range, then click Load records. The Web App URL is filled from the farm default when it is set. If the sheet is unreachable, records saved on this phone are used instead.</p>
@@ -707,6 +846,112 @@
       if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(text)) return true;
       if ((IMAGE_LABELS[label] || /photo|signature/i.test(String(label || ''))) && /^https:\/\/[^\s"'<>]+$/.test(text)) return true;
       return false;
+    }
+
+    // Use the stored file itself, not a downscaled Drive thumbnail.
+    // Synced photos are stored in Drive and the sheet holds
+    // https://lh3.googleusercontent.com/d/<id>. Adding =s0 asks for the original.
+    function fullImageSrc(value) {
+      var text = String(value == null ? '' : value).trim();
+      if (!text) return '';
+      if (text.indexOf('data:image/') === 0) return text;
+      var id = '';
+      var lh = text.match(/^https:\/\/lh3\.googleusercontent\.com\/d\/([A-Za-z0-9_-]+)(?:=.*)?(?:\?.*)?$/);
+      if (lh) id = lh[1];
+      if (!id) {
+        var file = text.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/);
+        if (file) id = file[1];
+      }
+      if (!id && /drive\.google\.com/.test(text)) {
+        var uc = text.match(/[?&]id=([A-Za-z0-9_-]+)/);
+        if (uc) id = uc[1];
+      }
+      if (id) return 'https://lh3.googleusercontent.com/d/' + id + '=s0';
+      return text;
+    }
+
+    function photoValue(row) {
+      return lookup(row, ['Photo', 'photo']);
+    }
+
+    function rowHasPhoto(row) {
+      return isImageValue(photoValue(row), 'Photo');
+    }
+
+    function trapSheetLineHtml(row) {
+      var parts = [];
+      var cols = (COLUMNS.insect || []).filter(function (c) {
+        return !IMAGE_LABELS[c.label] && !/photo|signature/i.test(c.label);
+      });
+      cols.forEach(function (c) {
+        var v = lookup(row, c.keys);
+        if (v === undefined || v === null || String(v).trim() === '') return;
+        parts.push('<span><strong>' + esc(c.label) + '</strong>' + esc(v) + '</span>');
+      });
+      var st = syncInfo(row);
+      if (st.label) parts.push('<span><strong>Status</strong>' + esc(st.label) + '</span>');
+      return '<div class="trap-sheet-line"><div class="trap-meta">' + parts.join('') + '</div></div>';
+    }
+
+    function trapSheetHtml(row) {
+      var src = fullImageSrc(photoValue(row));
+      var trap = lookup(row, ['Trap ID', 'trapId']) || 'trap';
+      var block = lookup(row, ['Block', 'block']) || '';
+      var alt = 'Trap photo' + (trap ? ' ' + trap : '') + (block ? ' (' + block + ')' : '');
+      return '<article class="trap-sheet">' +
+        trapSheetLineHtml(row) +
+        '<div class="trap-photo-frame">' +
+        '<img class="trap-photo" alt="' + esc(alt) + '" src="' + esc(src) + '">' +
+        '</div>' +
+        '</article>';
+    }
+
+    function insectReportHtml(rows, includePhotos) {
+      // Compact summary of every record stays at the top. Photos are not
+      // inlined as thumbnails here; records with a photo get a full-page
+      // block below. Records with no photo appear only in this table.
+      var html = tableHtml('insect', rows, false);
+      if (!includePhotos) return html;
+      var withPhotos = (rows || []).filter(rowHasPhoto);
+      if (!withPhotos.length) return html;
+      html += '<div class="trap-sheets">';
+      html += '<h3 class="trap-sheets-title">Trap photos</h3>';
+      withPhotos.forEach(function (row) { html += trapSheetHtml(row); });
+      html += '</div>';
+      return html;
+    }
+
+    function openPhotoLightbox(src, alt) {
+      var box = document.getElementById('photoLightbox');
+      var img = document.getElementById('photoLightboxImg');
+      if (!box || !img) return;
+      img.src = src;
+      img.alt = alt || 'Trap photo';
+      box.classList.add('open');
+      box.removeAttribute('hidden');
+    }
+
+    function markTrapPhotoOrientation(root) {
+      if (!root || !root.querySelectorAll) return;
+      Array.prototype.forEach.call(root.querySelectorAll('img.trap-photo'), function (img) {
+        function apply() {
+          var sheet = img.closest ? img.closest('.trap-sheet') : null;
+          if (!sheet) return;
+          if (img.naturalWidth > img.naturalHeight) sheet.classList.add('landscape-photo');
+          else sheet.classList.remove('landscape-photo');
+        }
+        if (img.complete && img.naturalWidth) apply();
+        else img.addEventListener('load', apply);
+      });
+    }
+
+    function closePhotoLightbox() {
+      var box = document.getElementById('photoLightbox');
+      var img = document.getElementById('photoLightboxImg');
+      if (!box) return;
+      box.classList.remove('open');
+      box.setAttribute('hidden', '');
+      if (img) img.src = '';
     }
 
     function lookup(row, keys) {
@@ -1325,7 +1570,9 @@
       var style = document.getElementById('printOrientation');
       if (!style) return;
       var size = landscape ? 'A4 landscape' : 'A4 portrait';
-      style.textContent = '@page { size: ' + size + '; margin: 12mm 10mm 14mm 10mm; }';
+      style.textContent = '@page { size: ' + size + '; margin: 12mm 10mm 14mm 10mm; ' +
+        '@bottom-center { content: "Seth Investment Pty Ltd – Kinagin Farm  ·  Page " counter(page); ' +
+        'font-family: Arial, Helvetica, sans-serif; font-size: 8pt; color: #333; } }';
     }
 
     function filterSummaryText(filters, sourceLabel) {
@@ -1409,7 +1656,6 @@
       var banner = document.getElementById('sourceBanner');
       if (!state.loaded) return;
       var filters = currentFilters();
-      setPrintOrientation(filters.landscape);
       var rows = applyFilters(state.rows, filters);
       var chips = computeTotals(rows);
       var formTitle = filters.type === 'all' ? 'All forms' : (TITLES[filters.type] || filters.type);
@@ -1435,6 +1681,13 @@
         html += '<p class="error no-print">' + esc(state.loadError) + '</p>';
       }
 
+      var hasTrapPages = filters.includePhotos && rows.some(function (r) {
+        return typeOfRow(r) === 'insect' && rowHasPhoto(r);
+      });
+      // Photo pages need A4 portrait so a trap image can nearly fill the sheet.
+      setPrintOrientation(hasTrapPages ? false : filters.landscape);
+      if (document.body) document.body.classList.toggle('insect-photo-print', !!hasTrapPages);
+
       if (!rows.length) {
         html += '<p>No records match these filters.</p>';
         area.innerHTML = html;
@@ -1451,14 +1704,17 @@
             var subChips = computeTotals(subset).filter(function (c) { return c.label !== 'Records'; });
             html += '<h3>' + esc(TITLES[t]) + ' (' + subset.length + ')</h3>';
             html += totalsHtml(subChips);
-            html += tableHtml(t, subset, filters.includePhotos);
+            html += t === 'insect' ? insectReportHtml(subset, filters.includePhotos) : tableHtml(t, subset, filters.includePhotos);
           }
           html += '</section>';
         });
+      } else if (filters.type === 'insect') {
+        html += insectReportHtml(rows, filters.includePhotos);
       } else {
         html += tableHtml(filters.type, rows, filters.includePhotos);
       }
       area.innerHTML = html;
+      markTrapPhotoOrientation(area);
     }
 
     function setLoading(message) {
@@ -1626,7 +1882,28 @@
       document.getElementById('searchFilter').addEventListener('input', function () { if (state.loaded) render(); });
       document.getElementById('includePhotos').addEventListener('change', function () { if (state.loaded) render(); });
       document.getElementById('landscapePrint').addEventListener('change', function () {
-        setPrintOrientation(document.getElementById('landscapePrint').checked);
+        if (state.loaded) render();
+        else setPrintOrientation(document.getElementById('landscapePrint').checked);
+      });
+      var reportArea = document.getElementById('reportArea');
+      if (reportArea) {
+        reportArea.addEventListener('click', function (ev) {
+          var img = ev.target && ev.target.closest ? ev.target.closest('img.trap-photo') : null;
+          if (!img) return;
+          ev.preventDefault();
+          openPhotoLightbox(img.getAttribute('src'), img.getAttribute('alt'));
+        });
+      }
+      var lightbox = document.getElementById('photoLightbox');
+      var closeBtn = document.getElementById('photoLightboxClose');
+      if (closeBtn) closeBtn.addEventListener('click', closePhotoLightbox);
+      if (lightbox) {
+        lightbox.addEventListener('click', function (ev) {
+          if (ev.target === lightbox) closePhotoLightbox();
+        });
+      }
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') closePhotoLightbox();
       });
       document.getElementById('fromDate').addEventListener('change', onDateInput);
       document.getElementById('toDate').addEventListener('change', onDateInput);
@@ -1659,6 +1936,10 @@
       personOf: personOf,
       blockOf: blockOf,
       filterSummaryText: filterSummaryText,
+      isImageValue: isImageValue,
+      fullImageSrc: fullImageSrc,
+      rowHasPhoto: rowHasPhoto,
+      insectReportHtml: insectReportHtml,
       getState: function () { return state; },
       setState: function (next) { Object.keys(next || {}).forEach(function (k) { state[k] = next[k]; }); },
       render: function () { if (typeof document !== 'undefined') render(); },
