@@ -2199,7 +2199,25 @@
       return result;
     }
 
-    function compressImage(file) {
+    function defaultCompressSteps() {
+      return [[1024, 0.7], [800, 0.6], [640, 0.5], [480, 0.4], [360, 0.35]];
+    }
+
+    // Insect trap photos need enough detail to see small insects on a printed page.
+    // They are uploaded to Google Drive on sync (the sheet only stores a URL), so
+    // the 50,000-character sheet-cell limit does not apply. They do sit in
+    // localStorage until sync, so we cap the data URL around 800 KB and step
+    // down if a photo is unusually large.
+    function insectCompressSteps() {
+      return [[2048, 0.85], [2048, 0.75], [1600, 0.75], [1600, 0.65], [1280, 0.65]];
+    }
+
+    function compressImage(file, options) {
+      options = options || {};
+      const insect = options.purpose === 'insect';
+      const sizes = options.steps || (insect ? insectCompressSteps() : defaultCompressSteps());
+      const maxChars = options.maxChars || (insect ? 800000 : 120000);
+      const useLongEdge = insect || !!options.longEdge;
       return new Promise(function (resolve, reject) {
         const reader = new FileReader();
         reader.onerror = reject;
@@ -2207,18 +2225,18 @@
           const img = new Image();
           img.onerror = reject;
           img.onload = function () {
-            const sizes = [[1024, 0.7], [800, 0.6], [640, 0.5], [480, 0.4], [360, 0.35]];
             let dataUrl = '';
             for (let i = 0; i < sizes.length; i++) {
-              const maxW = sizes[i][0];
+              const maxEdge = sizes[i][0];
               const quality = sizes[i][1];
-              const scale = Math.min(1, maxW / img.width);
+              const basis = useLongEdge ? Math.max(img.width, img.height) : img.width;
+              const scale = Math.min(1, maxEdge / basis);
               const canvas = document.createElement('canvas');
               canvas.width = Math.max(1, Math.round(img.width * scale));
               canvas.height = Math.max(1, Math.round(img.height * scale));
               canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
               dataUrl = canvas.toDataURL('image/jpeg', quality);
-              if (dataUrl.length < 120000) break;
+              if (dataUrl.length < maxChars) break;
             }
             resolve(dataUrl);
           };
@@ -2529,7 +2547,7 @@
 
       const photoInput = form.querySelector('input[type="file"]');
       if (photoInput && photoInput.files && photoInput.files[0]) {
-        compressImage(photoInput.files[0]).then(function (dataUrl) {
+        compressImage(photoInput.files[0], type === 'insect' ? { purpose: 'insect' } : null).then(function (dataUrl) {
           record.photo = dataUrl;
           finishSave();
         }).catch(function () {

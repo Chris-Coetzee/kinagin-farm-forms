@@ -134,7 +134,7 @@ Diesel & Petrol
 Other forms
 - Irrigation: water source (required) and volume.
 - Fertiliser: method list, batch, rate with unit, total quantity, equipment, and wind for broadcast or foliar applications (FSQ5 12.11).
-- Insect: “possibly exotic pest” tick box with the Exotic Plant Pest Hotline 1800 084 881 (FSQ5 21.04).
+- Insect: “possibly exotic pest” tick box with the Exotic Plant Pest Hotline 1800 084 881 (FSQ5 21.04). Trap photos are stored at about 2048 px (JPEG quality 0.85) so small insects stay visible when printed. Other form photos stay at the smaller 1024 px / 120 KB size.
 - New forms: Chemical Stock, Calibration, Maintenance & Cleaning, Corrective Actions & Complaints (a CAR can only be closed when the fix is verified effective), Training Register, Visitor Sign-in.
 
 Apps Script (version 2)
@@ -145,6 +145,7 @@ Apps Script (version 2)
 
 Report page
 - New report types, correct HTML escaping, local dates, and the sync key when one is set.
+- Insect Reports print each trap photo on its own A4 portrait page, almost filling the sheet, with that trap's details on the same page. A summary table stays at the top. Tap a photo on screen to open it full size. Synced photos are loaded from Google Drive at full stored size (the Sheet only holds a Drive link, not the image itself).
 
 ### December 2026 – FSQ5 records and sync key (form version `FSQ5-2026.12b`, cache `kinagin-v13`, Apps Script version 5)
 - **Sync key required** (see “Sync key” above).
