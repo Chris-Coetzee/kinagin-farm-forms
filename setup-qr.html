@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#2d6a4f">
+  <meta name="robots" content="noindex">
+  <title>Kinagin Farm Forms – phone setup</title>
+  <link rel="icon" href="icon-192.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f4f0; color: #1a1a1a; min-height: 100vh; }
+    header { background: #2d6a4f; color: white; padding: 16px; text-align: center; }
+    header h1 { font-size: 1.2rem; }
+    header p { font-size: 0.85rem; opacity: 0.9; margin-top: 4px; }
+    .wrap { max-width: 560px; margin: 0 auto; padding: 16px; }
+    .card { background: white; border-radius: 12px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); border-left: 5px solid #2d6a4f; margin-bottom: 16px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+    input[type="text"], input[type="password"], input[type="url"] { width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; background: white; }
+    .checkline { font-weight: 500; display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    .checkline input { width: auto; }
+    .note { color: #666; font-size: 0.85rem; margin: 8px 0 0; }
+    .warn { background: #fff3cd; color: #6b5200; border-left: 5px solid #e0a800; border-radius: 10px; padding: 12px 14px; font-size: 0.9rem; margin: 12px 0; }
+    button { background: #2d6a4f; color: white; border: none; padding: 14px 20px; border-radius: 8px; font-size: 1rem; width: 100%; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #6c757d; margin-top: 8px; }
+    .field { margin-bottom: 14px; }
+    #preview { text-align: center; display: none; }
+    #preview.show { display: block; }
+    #qrCanvas { max-width: 100%; height: auto; background: white; }
+    .screen-only a { color: #2d6a4f; }
+    /* Printed A4 sheet */
+    .sheet { display: none; }
+    @page { size: A4 portrait; margin: 16mm; }
+    @media print {
+      body { background: white; }
+      header, .screen-only { display: none !important; }
+      .wrap { max-width: none; margin: 0; padding: 0; }
+      .sheet { display: block; color: #111; }
+      .sheet h1 { font-size: 22pt; text-align: center; color: #2d6a4f; margin-bottom: 6mm; }
+      .sheet .qr-wrap { text-align: center; margin: 8mm 0; }
+      .sheet canvas, .sheet img { width: 95mm; height: 95mm; }
+      .sheet ol { font-size: 12pt; line-height: 1.45; margin: 0 8mm 6mm 8mm; }
+      .sheet li { margin-bottom: 3mm; }
+      .sheet h2 { font-size: 13pt; color: #2d6a4f; margin: 5mm 8mm 2mm; }
+      .sheet .warn { margin: 6mm 8mm 0; font-size: 11pt; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Kinagin Farm Forms – phone setup</h1>
+    <p>Print a QR code that puts the farm sync key on a phone</p>
+  </header>
+  <div class="wrap">
+    <div class="card screen-only">
+      <p class="note" style="margin-top:0;margin-bottom:14px;">Type or paste the farm sync key (the <code>KINAGIN_TOKEN</code> value in Apps Script → Project Settings → Script Properties). The key stays in this browser and in the printed code. It is never sent to GitHub or written into the app files.</p>
+      <div class="field">
+        <label for="setupKey">Farm sync key</label>
+        <input type="password" id="setupKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the farm sync key">
+        <label class="checkline"><input type="checkbox" id="showKey"> Show key</label>
+      </div>
+      <div class="field">
+        <label class="checkline"><input type="checkbox" id="includeUrl"> Also put the sync address in the code</label>
+        <input type="url" id="setupUrl" placeholder="Web App URL ending in /exec" style="margin-top:8px; display:none;" autocomplete="off">
+        <p class="note">Leave this off unless a phone cannot pick up the farm address from the app itself. The address is already public in <code>config.json</code>.</p>
+      </div>
+      <button type="button" id="makeBtn">Make QR code</button>
+      <button type="button" class="secondary" id="printBtn" disabled>Print A4 sheet</button>
+      <p class="note"><a href="index.html">Back to the forms</a></p>
+      <div class="warn">Anyone who holds this code can send and read farm records in the Google Sheet. Keep the printed page with you, and do not photograph it or post it. Changing <code>KINAGIN_TOKEN</code> in Script Properties revokes the old code; you will need to print a new one and set it on each phone again.</div>
+      <div id="preview">
+        <p class="note" style="margin-bottom:10px;">This is what will print. The key is only inside the QR, not as readable text.</p>
+        <canvas id="qrCanvas" width="640" height="640" aria-label="Setup QR code"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet" id="printSheet">
+    <h1>Kinagin Farm Forms – phone setup</h1>
+    <div class="qr-wrap"><canvas id="printCanvas" width="800" height="800"></canvas></div>
+    <h2>App already on the home screen</h2>
+    <ol>
+      <li>Open the Kinagin app (the icon on the home screen, not Safari).</li>
+      <li>Open <strong>Cloud Sync Settings</strong>.</li>
+      <li>Tap <strong>Scan setup QR</strong> and point the camera at this code.</li>
+      <li>You should see “Sync key saved on this phone”.</li>
+    </ol>
+    <h2>New phone</h2>
+    <ol>
+      <li>Scan this code with the iPhone Camera app and open it in <strong>Safari</strong> (not Chrome).</li>
+      <li>Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+      <li>Open the Kinagin icon on the home screen. An app already installed on the phone does not pick up a key that was saved in Safari.</li>
+      <li>If the key is not set yet, open <strong>Cloud Sync Settings</strong> and tap <strong>Scan setup QR</strong>, then point the camera at this code.</li>
+    </ol>
+    <div class="warn">Anyone who holds this code can sync to the farm Google Sheet. Changing KINAGIN_TOKEN in Script Properties revokes it. Then print a new code and scan it on each phone.</div>
+  </div>
+
+  <script src="vendor/qrcode-generator.js"></script>
+  <script>
+    (function () {
+      var KEY_STORE = 'kinaginSyncToken';
+      var URL_STORE = 'kinaginSyncUrl';
+      var lastUrl = '';
+
+      function setupAppUrl() {
+        var here = location.href.split('#')[0].split('?')[0];
+        return here.replace(/setup-qr\.html$/i, 'index.html');
+      }
+
+      function buildSetupUrl(key, syncUrl) {
+        key = String(key || '').trim();
+        if (!key) return '';
+        var out = setupAppUrl() + '#setup?key=' + encodeURIComponent(key);
+        syncUrl = String(syncUrl || '').trim();
+        if (syncUrl) out += '&url=' + encodeURIComponent(syncUrl);
+        return out;
+      }
+
+      function drawQr(canvas, text) {
+        if (typeof qrcode !== 'function') throw new Error('QR encoder is missing');
+        var qr = qrcode(0, 'Q');
+        qr.addData(text);
+        qr.make();
+        var count = qr.getModuleCount();
+        var margin = 4;
+        var size = canvas.width;
+        var scale = Math.floor(size / (count + margin * 2));
+        var drawn = (count + margin * 2) * scale;
+        canvas.width = drawn;
+        canvas.height = drawn;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, drawn, drawn);
+        ctx.fillStyle = '#000000';
+        for (var r = 0; r < count; r++) {
+          for (var c = 0; c < count; c++) {
+            if (qr.isDark(r, c)) {
+              ctx.fillRect((c + margin) * scale, (r + margin) * scale, scale, scale);
+            }
+          }
+        }
+      }
+
+      function prefill() {
+        try {
+          var saved = (localStorage.getItem(KEY_STORE) || '').trim();
+          if (saved) document.getElementById('setupKey').value = saved;
+        } catch (e) {}
+        try {
+          var url = (localStorage.getItem(URL_STORE) || '').trim();
+          if (url) document.getElementById('setupUrl').value = url;
+        } catch (e) {}
+        fetch('./config.json', { cache: 'no-store' }).then(function (res) {
+          return res.ok ? res.json() : null;
+        }).then(function (cfg) {
+          if (!cfg) return;
+          var el = document.getElementById('setupUrl');
+          if (el && !el.value && cfg.SYNC_URL) el.value = String(cfg.SYNC_URL).trim();
+        }).catch(function () {});
+      }
+
+      function makeCode() {
+        var key = document.getElementById('setupKey').value.trim();
+        if (!key) {
+          alert('Enter the farm sync key first.');
+          return '';
+        }
+        var include = document.getElementById('includeUrl').checked;
+        var syncUrl = include ? document.getElementById('setupUrl').value.trim() : '';
+        var setupUrl = buildSetupUrl(key, syncUrl);
+        drawQr(document.getElementById('qrCanvas'), setupUrl);
+        drawQr(document.getElementById('printCanvas'), setupUrl);
+        document.getElementById('preview').classList.add('show');
+        document.getElementById('printBtn').disabled = false;
+        lastUrl = setupUrl;
+        return setupUrl;
+      }
+
+      document.getElementById('showKey').addEventListener('change', function () {
+        document.getElementById('setupKey').type = this.checked ? 'text' : 'password';
+      });
+      document.getElementById('includeUrl').addEventListener('change', function () {
+        document.getElementById('setupUrl').style.display = this.checked ? 'block' : 'none';
+      });
+      document.getElementById('makeBtn').addEventListener('click', function () { makeCode(); });
+      document.getElementById('printBtn').addEventListener('click', function () {
+        if (!makeCode()) return;
+        window.print();
+      });
+
+      // For tests: build and draw without clicking.
+      window.KinaginSetupQr = {
+        buildSetupUrl: buildSetupUrl,
+        makeCode: makeCode,
+        getLastUrl: function () { return lastUrl; },
+        setupAppUrl: setupAppUrl
+      };
+
+      prefill();
+    })();
+  </script>
+</body>
+</html>

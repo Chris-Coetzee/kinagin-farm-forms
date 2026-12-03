@@ -90,6 +90,13 @@
     .pin-toast { display: none; position: fixed; left: 12px; right: 12px; bottom: 16px; background: #1a1a1a; color: white; padding: 12px 14px; border-radius: 10px; z-index: 1100; font-size: 0.9rem; text-align: center; }
     .badge.rejected { background: #f8d7da; color: #721c24; }
     .reject-note { color: #721c24; font-size: 0.85rem; margin: 4px 0; }
+    .qr-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 1200; align-items: center; justify-content: center; padding: 16px; }
+    .qr-overlay.open { display: flex; }
+    .qr-box { background: white; border-radius: 14px; padding: 16px; width: 100%; max-width: 420px; }
+    .qr-box h2 { font-size: 1.1rem; color: #2d6a4f; margin-bottom: 6px; }
+    .qr-box video { width: 100%; border-radius: 10px; background: #111; aspect-ratio: 1 / 1; object-fit: cover; margin: 10px 0; }
+    .qr-box .qr-msg { color: #6b5200; background: #fff3cd; border-radius: 8px; padding: 8px 10px; font-size: 0.88rem; margin-bottom: 8px; display: none; }
+    .qr-box .qr-msg.show { display: block; }
   </style>
 </head>
 <body>
@@ -210,7 +217,9 @@
         <label>Farm sync key (required)</label>
         <input type="password" id="syncToken" placeholder="Ask the farm admin for the sync key" autocomplete="off" autocapitalize="off" spellcheck="false">
         <label class="checkline" style="margin-top:6px;"><input type="checkbox" id="syncTokenShow" onchange="document.getElementById('syncToken').type = this.checked ? 'text' : 'password'"> Show key</label>
-        <p class="note">The Google Sheet only accepts records that carry this key. It is kept on this phone only (never in the app code).</p>
+        <p class="note">The Google Sheet only accepts records that carry this key. It is kept on this phone only (never in the app code). You can also scan the farm setup QR instead of typing it.</p>
+        <button type="button" class="secondary" onclick="startSetupQrScan()" style="margin-top:10px;">Scan setup QR</button>
+        <p class="note">Farm managers: <a href="setup-qr.html">Print a setup QR</a> to set the key on other phones.</p>
       </div>
       <p style="font-size:0.85rem; color:#666; margin-bottom:8px;">
         Every record is kept on this phone and sent to the Google Sheet when the phone has signal. Records that could not be sent are retried automatically.
@@ -1545,6 +1554,18 @@
   </div>
   <div class="pin-toast" id="pinToast"></div>
 
+  <div id="qrOverlay" class="qr-overlay" aria-modal="true" role="dialog">
+    <div class="qr-box">
+      <h2>Scan setup QR</h2>
+      <p class="note">Point the camera at the printed farm setup code.</p>
+      <video id="qrVideo" playsinline webkit-playsinline muted autoplay></video>
+      <p id="qrScanMsg" class="qr-msg"></p>
+      <button type="button" class="secondary" onclick="stopSetupQrScan()">Cancel</button>
+    </div>
+  </div>
+
+  <script src="vendor/jsQR.js"></script>
+  <script src="qr-scan.js"></script>
   <script>
     // ---- Kinagin Farm Forms: Freshcare FSQ5 update (Dec 2026) ----
     const FORM_VERSION = 'FSQ5-2026.12b';
@@ -1560,6 +1581,20 @@
     const USERS_KEY = 'kinaginUsers';
     const PIN_FAIL_KEY = 'kinaginPinFails';
     const EMPLOYEES_KEY = 'kinaginEmployees';
+    // A setup QR uses a hash fragment (#setup?key=...) so the key never goes to the server.
+    // Apply the key immediately so later fetches already carry it, and strip the hash at once.
+    (function earlySetupFromHash() {
+      const parsed = (window.KinaginQr && KinaginQr.parseSetupLink(location.href)) || null;
+      if (!parsed) return;
+      try { history.replaceState(null, document.title, location.pathname + location.search); } catch (e) {
+        try { location.hash = ''; } catch (e2) {}
+      }
+      try { localStorage.setItem('kinaginSyncToken', parsed.key); } catch (e) {}
+      if (parsed.url) {
+        try { localStorage.setItem('kinaginSyncUrl', parsed.url); } catch (e) {}
+      }
+      window.__kinaginPendingSetup = parsed;
+    })();
     // Fallback used until the Employees tab has been fetched (and if a fetch never succeeds).
     // Keep in step with SEED_EMPLOYEES in GoogleAppsScript.js.
     const PEOPLE = ['Anthony Abednico', 'Asinate Koyamaibole', 'Bill Atyson', 'Bride Bill', 'Chris Coetzee', 'Fabian Young', 'James Ruben', 'Jason Halo', 'Jeffrey Zhou', 'Jialiang Ge', 'Joanna J', 'John S', 'Jolly L', 'Julian Walsae', 'Ken Liang', 'Lingda Wei', 'Maurice Joel', 'Michael Willie', 'Philimon Bakon', 'Sheng Wei', 'Steven Si', 'Wayne Taylor', 'Yiling Liu', 'Yuxiu Tang'];
@@ -2622,6 +2657,7 @@
         refreshSyncBanner();
       } else if (data && data.status === 'ok') {
         localStorage.removeItem('kinaginKeyProblem');
+        refreshSyncBanner();
       }
     }
 
@@ -3199,8 +3235,9 @@
       const keyProblem = getSyncUrl() ? localStorage.getItem('kinaginKeyProblem') : '';
       if (keyProblem) {
         banner.style.display = 'block';
-        banner.innerHTML = '<strong>Sync key missing or wrong.</strong> ' + (unsynced ? unsynced + ' record(s) are kept on this phone. ' : '') + 'Open Cloud Sync Settings, enter the farm sync key and tap Save.' +
-          '<br><button type="button" onclick="showSettings()">Cloud Sync Settings</button>';
+        banner.innerHTML = '<strong>Sync key missing or wrong.</strong> ' + (unsynced ? unsynced + ' record(s) are kept on this phone. ' : '') + 'Open Cloud Sync Settings, enter the farm sync key and tap Save, or scan the farm setup QR.' +
+          '<br><button type="button" onclick="showSettings()">Cloud Sync Settings</button>' +
+          '<br><button type="button" onclick="startSetupQrScan()">Scan setup QR</button>';
       } else if (!getSyncUrl() && records.length) {
         banner.style.display = 'block';
         banner.innerHTML = 'Sync is not set up on this phone, so ' + records.length + ' record(s) are only on this phone. Open Cloud Sync Settings to connect the Google Sheet.';
@@ -3234,30 +3271,121 @@
       refreshSyncBanner();
     }
 
-    function saveSyncUrl() {
-      const url = document.getElementById('syncUrl').value.trim();
-      const token = document.getElementById('syncToken').value.trim();
-      const farmUrl = farmConfig.SYNC_URL || '';
+    function persistSyncToken(token) {
+      token = String(token || '').trim();
+      if (token) localStorage.setItem('kinaginSyncToken', token);
+      else localStorage.removeItem('kinaginSyncToken');
+      localStorage.removeItem('kinaginServerInfo');
+    }
+
+    function persistSyncUrl(url) {
+      url = String(url || '').trim();
+      const farmUrl = (farmConfig && farmConfig.SYNC_URL) || '';
       // Only treat this phone as a manual override when a farm default exists and
       // the saved address differs from it. If the default is not set yet, leave the
       // flag off so a later config.json update can be applied automatically.
       // (The sync key is per phone and never part of the farm default.)
-      if (farmUrl && url !== farmUrl) setManualSyncOverride(true);
+      if (farmUrl && url && url !== farmUrl) setManualSyncOverride(true);
       else setManualSyncOverride(false);
-      if (token) localStorage.setItem('kinaginSyncToken', token);
-      else localStorage.removeItem('kinaginSyncToken');
+      if (url) localStorage.setItem('kinaginSyncUrl', url);
+      else localStorage.removeItem('kinaginSyncUrl');
       localStorage.removeItem('kinaginServerInfo');
+      if (url) promoteLocalRecords();
+    }
+
+    function saveSyncUrl() {
+      const url = document.getElementById('syncUrl').value.trim();
+      const token = document.getElementById('syncToken').value.trim();
+      persistSyncToken(token);
+      persistSyncUrl(url);
       localStorage.removeItem('kinaginKeyProblem');
       if (url) {
-        localStorage.setItem('kinaginSyncUrl', url);
         alert(token ? 'Sync settings saved. Records on this phone will be sent to the Google Sheet.' : 'Sync address saved, but no sync key was entered. The Google Sheet will refuse records until the farm sync key is entered here.');
       } else {
-        localStorage.removeItem('kinaginSyncUrl');
         alert('Sync turned off. New records stay on this phone only.');
       }
       showHome();
       syncPending({ force: true });
     }
+
+    // Applies a setup QR / #setup?key=... hash. The key is stored the same way as
+    // Cloud Sync Settings. The key-problem banner is cleared only after the Sheet
+    // accepts the key (see noteKeyReply).
+    function applySyncSetup(parsed, options) {
+      options = options || {};
+      if (!parsed || !String(parsed.key || '').trim()) return false;
+      persistSyncToken(parsed.key);
+      if (parsed.url) persistSyncUrl(parsed.url);
+      fillSyncSettingsFields();
+      if (options.confirm !== false) alert('Sync key saved on this phone');
+      refreshUsers();
+      refreshEmployees();
+      if (getSyncUrl()) syncPending({ force: true });
+      return true;
+    }
+
+    let qrScanHandle = null;
+    function setQrScanMsg(text) {
+      const el = document.getElementById('qrScanMsg');
+      if (!el) return;
+      if (text) { el.textContent = text; el.classList.add('show'); }
+      else { el.textContent = ''; el.classList.remove('show'); }
+    }
+
+    function stopSetupQrScan() {
+      if (qrScanHandle && qrScanHandle.stop) {
+        try { qrScanHandle.stop(); } catch (e) {}
+      }
+      qrScanHandle = null;
+      const overlay = document.getElementById('qrOverlay');
+      if (overlay) overlay.classList.remove('open');
+      const video = document.getElementById('qrVideo');
+      if (video) {
+        try { video.pause(); video.srcObject = null; } catch (e) {}
+      }
+    }
+
+    function startSetupQrScan() {
+      if (!window.KinaginQr || typeof KinaginQr.startQrScanner !== 'function') {
+        alert('The QR scanner is not available on this phone. Type the farm sync key in Cloud Sync Settings instead.');
+        return;
+      }
+      const overlay = document.getElementById('qrOverlay');
+      const video = document.getElementById('qrVideo');
+      if (!overlay || !video) return;
+      setQrScanMsg('');
+      overlay.classList.add('open');
+      const handle = KinaginQr.startQrScanner({
+        video: video,
+        autoStop: false,
+        onCode: function (text) {
+          const parsed = KinaginQr.parseSetupLink(text);
+          if (!parsed) {
+            setQrScanMsg('That is not a farm setup code. Point the camera at the printed phone-setup QR.');
+            return false;
+          }
+          stopSetupQrScan();
+          applySyncSetup(parsed);
+          return true;
+        },
+        onError: function (err) {
+          stopSetupQrScan();
+          const name = (err && err.name) || '';
+          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            alert('The camera could not be opened. Allow camera access for this app, or type the farm sync key in Cloud Sync Settings.');
+          } else {
+            alert('The camera could not be opened. Type the farm sync key in Cloud Sync Settings instead.');
+          }
+        }
+      });
+      qrScanHandle = handle;
+      if (handle && typeof handle.then === 'function') {
+        handle.then(function (started) { qrScanHandle = started; }).catch(function () { qrScanHandle = null; });
+      }
+    }
+    window.applySyncSetup = applySyncSetup;
+    window.startSetupQrScan = startSetupQrScan;
+    window.stopSetupQrScan = stopSetupQrScan;
 
     // ---- Fuel ----
     function fuelVehicleChanged() {
@@ -3521,10 +3649,24 @@
     addHarvestBin();
     refreshSyncBanner();
     setTimeout(function () { syncPending(); }, 1500);
+    if (window.__kinaginPendingSetup) {
+      fillSyncSettingsFields();
+      alert('Sync key saved on this phone');
+    }
     window.kinaginFarmConfigReady.then(function () {
-      syncPending();
-      refreshUsers();
-      refreshEmployees();
+      const pending = window.__kinaginPendingSetup;
+      if (pending) {
+        window.__kinaginPendingSetup = null;
+        if (pending.url) persistSyncUrl(pending.url);
+        fillSyncSettingsFields();
+        refreshUsers();
+        refreshEmployees();
+        if (getSyncUrl()) syncPending({ force: true });
+      } else {
+        syncPending();
+        refreshUsers();
+        refreshEmployees();
+      }
     });
 
     (function setupInstallCard() {
