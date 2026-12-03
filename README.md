@@ -73,8 +73,11 @@ A different address can still be saved under **Cloud Sync Settings** on one phon
 ### Sync key (required from Apps Script version 5)
 The Web App URL is public (it is in `config.json`), so the Sheet only accepts records, and only returns data, when the request carries the farm sync key.
 - The key is a Script Property called `KINAGIN_TOKEN` (Apps Script editor → Project Settings → Script Properties). Use a long random value, for example 20+ letters and digits.
-- Each phone stores the key itself: **Cloud Sync Settings → Farm sync key (required) → Save**. The report page has its own **Sync key** box (**Save URL and key**). The key is kept in that browser only.
+- Each phone stores the key itself: **Cloud Sync Settings → Farm sync key (required) → Save**, or by scanning the farm **setup QR**. The report page has its own **Sync key** box (**Save URL and key**). The key is kept in that browser only.
 - **The key is never put in this repository.** `config.json` holds only the URL; the app no longer reads a `SYNC_KEY` from it.
+- **Setup QR (recommended for phones).** Open `setup-qr.html` (from Cloud Sync Settings, tap **Print a setup QR**, or go to `https://chris-coetzee.github.io/kinagin-farm-forms/setup-qr.html`). Paste the key if this computer does not already have it saved, tap **Make QR code**, then **Print A4 sheet**. Anyone who holds that page can sync to the Sheet, so keep it with you. Changing `KINAGIN_TOKEN` in Script Properties revokes the old code; print a new one and scan it on each phone.
+  - **App already on the home screen:** open the Kinagin app (the home-screen icon, not Safari) → **Cloud Sync Settings** → **Scan setup QR**, and point the camera at the code. On an iPhone the installed app has its own storage, separate from Safari, so scanning the code with the Camera app will not set the key inside the app.
+  - **New iPhone:** scan the code with the Camera app and open it in **Safari**. Tap **Share** → **Add to Home Screen**. Then open the Kinagin icon. If the key is not set yet, use **Cloud Sync Settings** → **Scan setup QR** once in the installed app.
 - If the property is not set, the script refuses everything (“fails closed”). If a phone has no key or the wrong key, the Sheet refuses the record, the phone **keeps** it (status “failed”), shows “Sync key missing or wrong” with a **Cloud Sync Settings** button, and sends it on the next **Sync now** after the key is fixed. Nothing is lost.
 - `?ping=1` stays open and reports `tokenRequired` and whether a key is configured (never the key itself).
 - To change the key: change the Script Property, then enter the new key on every phone and on the report page.
@@ -85,6 +88,12 @@ The Web App URL is public (it is in `config.json`), so the Sheet only accepts re
 3. Use it like a normal app. It works offline after the first load; records wait on the phone and are sent when there is signal.
 
 ## Changelog
+
+### Phone setup QR (cache `kinagin-v15`)
+- A printed setup QR puts the farm sync key on a phone without typing it. The key is carried in a `#setup?key=...` hash so it never reaches a server, then is stripped from the address bar straight away.
+- **Scan setup QR** in Cloud Sync Settings (and on the “Sync key missing or wrong” banner) opens the rear camera and reads the code inside the app, which is what an already-installed iPhone app needs.
+- `setup-qr.html` draws the code in the browser (no external API) and prints an A4 instruction sheet.
+- After merging: on each phone, close the app fully and reopen it with signal so `kinagin-v15` loads. Then print the QR and scan it on every phone that does not yet have the key. No Apps Script change or redeploy is needed for this update.
 
 ### Editable employee names (cache `kinagin-v12`, Apps Script version 4)
 - New **Employees** tab (`Name`, `Active`) is the source of the name dropdowns on every form. Edit a name there and every phone updates the next time the app is opened with signal.
