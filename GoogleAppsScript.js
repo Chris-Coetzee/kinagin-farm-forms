@@ -72,7 +72,8 @@ var SHEET_NAMES = {
 
 // Forms that need an active admin's name + PIN. Keep in step with LOCKED_FORMS in index.html.
 // (These are the form types, not the tab names.)
-var LOCKED_TYPES = ['chemical', 'calibration', 'maintenance', 'car', 'training', 'chemauth', 'complaint'];
+// Maintenance & Cleaning is open (no PIN) so workers can record slashing / mowing themselves (Dec 2026).
+var LOCKED_TYPES = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint'];
 
 var USERS_SHEET = 'Users';
 var USERS_HEADERS = ['Name', 'PIN', 'Role', 'Active'];
