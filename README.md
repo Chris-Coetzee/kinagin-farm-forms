@@ -20,7 +20,7 @@ Freshcare registers and logs (🔒 = needs an admin's name + PIN, see “PIN acc
 - 🔒 Chemical Stock (received, used, disposed, stocktake; permit number and expiry, container size)
 - 🔒 Chemical Authorisation (S11: who may store, handle, apply and dispose of chemicals)
 - 🔒 Calibration (equipment ID and location)
-- 🔒 Maintenance & Cleaning (including slashing / mowing by block)
+- Maintenance & Cleaning (including slashing / mowing by block) – open to everyone, no PIN (so workers can record slashing themselves)
 - 🔒 Corrective Actions
 - 🔒 Complaints (M4 complaint record; updates use the same complaint number)
 - 🔒 Training Register
@@ -42,7 +42,7 @@ The Apps Script creates the tab if it is missing (or run `ensureEmployeesSheet` 
 
 The PIN name picker still comes from the **Users** tab, not this list.
 
-## PIN access (Chemical Stock, Chemical Authorisation, Calibration, Maintenance, Corrective Actions, Complaints, Training)
+## PIN access (Chemical Stock, Chemical Authorisation, Calibration, Corrective Actions, Complaints, Training)
 Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol) and Visitor Sign-in stay open to everyone. The registers marked 🔒 above show a 🔒 and need an authorised person's name and PIN to open and to submit.
 
 **Users tab.** The Apps Script creates a **Users** tab in the Sheet (if it is missing) with the columns `Name`, `PIN`, `Role`, `Active`.
@@ -57,6 +57,7 @@ Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol)
 - Each locked-form record stores who unlocked it (`authName`) and fills / locks **Record completed by** with that name. The Sheet gets an **Authorised By** column at the end of the locked tabs.
 - **The Sheet checks too.** Every locked-form record carries the name and the PIN hash (queued offline records too). The Apps Script rejects it unless it matches an *active admin* in the Users tab. Rejected records are **not lost**: they stay on the phone, show a red “REJECTED by Google Sheet” badge with the reason in View Saved Records, and the home banner counts them. They are not retried automatically; fix the Users tab and tap **Sync now** (the other records keep syncing as normal). Records that already reached the Sheet are never checked again, so duplicates are still skipped.
 - To change which forms are locked, edit `LOCKED_FORMS` at the top of the script in `index.html` **and** `LOCKED_TYPES` at the top of `GoogleAppsScript.js` (the Sheet’s list is the one that is enforced).
+- **Dec 2026: Maintenance & Cleaning is no longer locked.** It was taken out of both lists so workers can record slashing / mowing without an admin PIN. **Done by** and **Record completed by** (employee dropdowns) are still required, so each record shows who did it. Records already in the Sheet are not affected; the **Authorised By** column on that tab just stays blank for new rows.
 - If a PIN is changed in the Sheet, a record already queued on a phone with the old PIN will be rejected; re-enter it.
 
 ## Cloud Sync (Google Sheets)

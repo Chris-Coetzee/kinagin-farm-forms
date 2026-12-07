@@ -1574,7 +1574,8 @@
     const FUEL_MAX_LITRES = 1500;
     // Forms that need an authorised person's name + PIN to open and submit.
     // To lock or unlock a form, add or remove its id here AND in LOCKED_TYPES in GoogleAppsScript.js.
-    const LOCKED_FORMS = ['chemical', 'calibration', 'maintenance', 'car', 'training', 'chemauth', 'complaint'];
+    // Maintenance & Cleaning is open (no PIN) so workers can record slashing / mowing themselves (Dec 2026).
+    const LOCKED_FORMS = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint'];
     const PIN_IDLE_MS = 15 * 60 * 1000;   // auto-lock after 15 minutes without use
     const PIN_MAX_FAILS = 5;              // wrong PINs allowed before the delay
     const PIN_DELAY_MS = 30 * 1000;       // delay after too many wrong PINs
