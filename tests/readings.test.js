@@ -86,10 +86,10 @@ const H = rs.rows[0];
 const c = (h) => H.indexOf(h);
 const rowOf = (id) => rs.rows.find((x, i) => i > 0 && x[0] === id);
 check('Current Readings tab created with the agreed headings', JSON.stringify(H) === JSON.stringify(t.sandbox.READINGS_HEADERS) && H.length === 22, H);
-check('one row per asset in the Assets tab (all 5, including the hidden Scrap Yard one)', rs.rows.length === 6 && r.total === 5 && r.added === 5, r);
+check('one row per asset in the Assets tab (all 5, including the hidden Scrap Yard one)', rs.rows.length === 10 && r.total === 9 && r.added === 9, r);
 check('description columns copied from Assets', rowOf('v3')[c('Name')] === '2018 TOYOTA HILUX' && rowOf('v3')[c('Rego')] === '505 ZQM' && rowOf('T11')[c('Register Status')] === 'Scrap Yard' && rowOf('T22')[c('Reads In')] === 'hours' && rowOf('P1')[c('Reads In')] === '');
 check('header notes added', rs.notes > 3);
-check('setting up again adds nothing', t.sandbox.setupReadingsTab(t.ss).added === 0 && rs.rows.length === 6);
+check('setting up again adds nothing', t.sandbox.setupReadingsTab(t.ss).added === 0 && rs.rows.length === 10);
 check('ping says readings:true', t.get({ ping: '1' }).readings === true && t.get({ ping: '1' }).version === 8);
 
 // ---- typing a km reading ----
@@ -143,10 +143,10 @@ check('Source / Note is shown as the source', t22[c('Current Source')] === 'read
 // ---- new assets get a row ----
 t.sheets['Assets'].rows.push(['T30', 'New Tractor', 'Tractor', 'Tractors', '', 'Active', 'Y', 'Y', 'hours', 'Y']);
 t.sandbox.onEdit({ source: t.ss, range: t.sheets['Assets'].getRange(7, 1, 1, 1) });
-check('editing the Assets tab adds a Current Readings row', !!rowOf('T30') && rs.rows.length === 7, rs.rows.length);
+check('editing the Assets tab adds a Current Readings row', !!rowOf('T30') && rs.rows.length === 11, rs.rows.length);
 t.sheets['Assets'].rows.push(['T31', 'Another Tractor', 'Tractor', 'Tractors', '', 'Active', 'Y', 'Y', 'hours', 'Y']);
 t.post({ type: 'fuel', id: 6, token: TOK, date: today, equipment: 'Another Tractor', assetId: 'T31', engineHours: '10', litres: '5', operator: 'X' });
-check('a fuel record for a brand-new asset adds its row and reading', rowOf('T31') && rowOf('T31')[c('Form Hours')] === 10 && rs.rows.length === 8, rs.rows);
+check('a fuel record for a brand-new asset adds its row and reading', rowOf('T31') && rowOf('T31')[c('Form Hours')] === 10 && rs.rows.length === 12, rs.rows);
 t.sheets['Assets'].rows.push(['T32', 'Third Tractor', 'Tractor', 'Tractors', '', 'Active', 'Y', 'Y', 'hours', 'Y']);
 t.sandbox.onOpen();
 check('opening the Sheet adds new assets too', !!rowOf('T32'));
@@ -209,9 +209,45 @@ check('phone: last known reading from the readings tab', lr.km === 5200 && /Type
 check('phone: a newer unsynced refuel on the phone still wins', S.latestReadings('v24', [], [{ type: 'fuel', assetId: 'v24', odometer: 5300, date: '2026-12-09' }], [{ assetId: 'v24', km: 5200 }]).km === 5300);
 check('phone: works with no readings argument (older cache)', S.latestReadings('v24', [{ assetId: 'v24', currentKm: 10 }], []).km === 10);
 const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-check('service worker cache bumped to v19', /const CACHE = 'kinagin-v19'/.test(sw));
+check('service worker cache bumped to v19', /const CACHE = 'kinagin-v20'/.test(sw));
 const rep = fs.readFileSync(path.join(__dirname, '..', 'report.html'), 'utf8');
 check('report keeps readings when it refreshes the shared cache', /readings: data\.readings \|\| \[\]/.test(rep));
+
+// ---- notes alias: "Other" + Notes "Buggy 2" = Kubota ATV No 2 = A2 (owner, Dec 2026) ----
+const G = load();
+G.props.KINAGIN_TOKEN = 'k';
+G.get({ action: 'assets', token: 'k' });
+G.sheets['Assets'].rows = [['Asset ID', 'Name', 'Type', 'Group', 'Register Status', 'Selectable', 'Uses Fuel', 'Meter', 'Track Service'],
+  ['A1', 'KUBOTA 900XTW-SP', 'UTV', 'ATVs, UTVs & bikes', 'Active', 'Y', 'Y', 'hours', 'Y'],
+  ['A2', 'Kubota RTV-X1140W', 'UTV', 'ATVs, UTVs & bikes', 'Active', 'Y', 'Y', 'hours', 'Y'],
+  ['A3', 'Kubota RTV-X1140W', 'UTV', 'ATVs, UTVs & bikes', 'Active', 'Y', 'Y', 'hours', 'Y'],
+  ['I25', '75HP Pump #1', 'Diesel irrigation pump', 'Irrigation pumps', '', '', 'Y', 'hours', 'Y']];
+G.sandbox.setupReadingsTab(G.ss);
+const GR = G.sheets['Current Readings']; const GH = GR.rows[0]; const gc = (h) => GH.indexOf(h);
+const grow = (id) => GR.rows.find((x, i) => i > 0 && x[0] === id);
+check('extra pumps get Current Readings rows (hours) even though they are not in the Assets tab',
+  ['DAM1', 'DAM3', 'DAM6', 'RVP1'].every((id) => grow(id) && grow(id)[gc('Reads In')] === 'hours') && GR.rows.length === 1 + 4 + 4, GR.rows.map((x) => x[0]));
+const ga = G.get({ action: 'assets', token: 'k' });
+check('phones receive the extra pumps in the assets reply, grouped Irrigation pumps', ['DAM1', 'DAM3', 'DAM6', 'RVP1'].every((id) => ga.assets.some((a) => a.id === id && a.group === 'Irrigation pumps' && a.selectable === 'Y' && a.usesFuel === 'Y' && a.meter === 'hours')));
+check('notes alias: Buggy 2 -> A2, Buggy 3 -> A3, Bungy 4 -> A4, Irrigation -> none',
+  G.sandbox.assetIdFromNotes('Buggy 2') === 'A2' && G.sandbox.assetIdFromNotes('Buggy 3') === 'A3' && G.sandbox.assetIdFromNotes('Refill Bungy 4') === 'A4' && G.sandbox.assetIdFromNotes('Irrigation ') === '' && G.sandbox.assetIdFromNotes('Kubota 5') === '');
+// live fuel record saved as Other with note Buggy 2
+const gp = G.post({ type: 'fuel', id: 501, token: 'k', date: '2026-12-02', equipment: 'Other', engineHours: '120', litres: '25', notes: 'Buggy 2', operator: 'Asinate Koyamaibole' });
+const gfuel = G.sheets['Diesel & Petrol'];
+check('new fuel record: Other + Notes Buggy 2 is stored with Asset ID A2', gp.status === 'ok' && gfuel.rows[1][gfuel.rows[0].indexOf('Asset ID')] === 'A2', gfuel.rows);
+check('and its hours go to A2 Form Hours', grow('A2')[gc('Form Hours')] === 120 && grow('A2')[gc('Form Entered By')] === 'Asinate Koyamaibole', grow('A2'));
+G.post({ type: 'fuel', id: 502, token: 'k', date: '2026-12-02', equipment: 'Other', engineHours: '50', litres: '10', notes: 'Irrigation', operator: 'J' });
+check('Irrigation note is left unassigned', gfuel.rows[2][gfuel.rows[0].indexOf('Asset ID')] === '');
+// rebuild from old rows: Hours/Odo text only, vehicle Other
+const gf = G.sheets['Diesel & Petrol'];
+const putRow = (o) => { const h = gf.rows[0]; const r = h.map(() => ''); Object.keys(o).forEach((k) => { r[h.indexOf(k)] = o[k]; }); gf.rows.push(r); };
+putRow({ Timestamp: 't', Date: '2026-12-03', 'Fuel Type': 'Diesel', Vehicle: 'Other', Litres: 22, 'Hours/Odo': '14653.4', 'Filled By': 'Joanna J', Notes: 'Buggy 3' });
+const gsum = G.sandbox.rebuildCurrentReadings(G.ss);
+check('rebuild: old Other + Buggy 3 row counted for A3, in hours (bare number, hours meter)', grow('A3')[gc('Form Hours')] === 14653.4 && grow('A3')[gc('Form km')] === '' && grow('A3')[gc('Form Entered By')] === 'Joanna J', grow('A3'));
+check('rebuild: A2 keeps its fuel reading', grow('A2')[gc('Form Hours')] === 120);
+check('rebuild: Irrigation still unmatched', gsum.unmatched['Other'] >= 1, gsum);
+const again = JSON.stringify(GR.rows); G.sandbox.rebuildCurrentReadings(G.ss);
+check('rebuild is stable', JSON.stringify(GR.rows) === again);
 
 console.log(failures ? failures + ' FAILURE(S)' : 'ALL PASS');
 process.exit(failures ? 1 : 0);

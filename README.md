@@ -94,6 +94,10 @@ Four tabs in the Sheet drive this (Assets, Service Schedule, Service Settings an
 
 The Service Schedule, the phones (the "Last known" line and the lower-reading question on the fuel form) and the Services due report all use *Current km / Current Hours*. If a meter is replaced, type the new reading with a later date: your newer reading wins, and later refuels carry on from it. **Kinagin → Rebuild readings from fuel records** re-reads every fuel/service record (oldest first) and rebuilds the Form columns; typed columns are never touched, and fuel rows with "test" in the Notes are skipped. `?action=assets` also returns `readings`, and `?ping=1` shows `readings:true`.
 
+**"Other" fuel records and notes (Dec 2026).** Some older Diesel & Petrol records were saved as vehicle *Other* with the machine in Notes. A note **"Buggy N"** (or "Bungy N") means **Kubota ATV No N = asset A*N*** (owner: Buggy 2 = A2, Buggy 3 = A3). The fuel handler and **Rebuild readings from fuel records** apply this (`NOTES_ASSET_ALIASES`), so a rebuild keeps it. A note **"Irrigation"** is left unassigned: it can be any of the dam pumps or the JCB river pump. A bare number in the old *Hours/Odo* column goes to km or hours by the asset's meter.
+
+**Pumps not in the register.** The diesel pumps at Dam 1, Dam 3 and Dam 6 and the JCB river pump are not in the asset register. They are built into the app and script as fuel-form choices under **Irrigation pumps**, with IDs `DAM1`, `DAM3`, `DAM6`, `RVP1` (hours), and have Current Readings rows. If they are added to the Assets tab later with the same IDs, the built-in copies step aside.
+
 **Service Settings** – the "Due soon" window: 14 days, 250 km, 25 hours by default. Change the numbers in the `Value` column.
 
 **On the phone**

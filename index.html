@@ -3758,6 +3758,25 @@
       return null;
     }
 
+    // Diesel pumps the owner named that are not in the asset register (Dec 2026). Shown on the fuel form under
+    // "Irrigation pumps" as their own choices, with an hours reading, so their readings land in Current Readings.
+    // If the Assets tab later gets an asset with the same ID, that one is used instead.
+    const FUEL_EXTRA_PUMPS = [
+      { id: 'DAM1', name: 'Dam 1 Diesel Pump' },
+      { id: 'DAM3', name: 'Dam 3 Diesel Pump' },
+      { id: 'DAM6', name: 'Dam 6 Diesel Pump' },
+      { id: 'RVP1', name: 'JCB River Pump' }
+    ].map(function (p) {
+      return { id: p.id, name: p.name, group: 'Irrigation pumps', meter: 'hours', rego: '', status: 'Active', selectable: 'Y', usesFuel: 'Y', trackService: 'Y', extra: true };
+    });
+
+    function getFuelAssets() {
+      const assets = getAssets().filter(function (a) { return SVC.isSelectable(a) && SVC.yes(a.usesFuel === undefined ? 'Y' : a.usesFuel); });
+      const have = {};
+      getAssets().forEach(function (a) { have[String(a.id).toLowerCase()] = true; });
+      return assets.concat(FUEL_EXTRA_PUMPS.filter(function (p) { return !have[p.id.toLowerCase()]; }));
+    }
+
     // Downloaded Assets tab when there is one, else the built-in list.
     function getAssets() {
       const cache = loadAssetCache();
@@ -3783,7 +3802,8 @@
     function findAsset(id) {
       const key = String(id || '').toLowerCase();
       return getAssets().filter(function (a) { return String(a.id).toLowerCase() === key; })[0] ||
-        FALLBACK_ASSETS.filter(function (a) { return String(a.id).toLowerCase() === key; })[0] || null;
+        FALLBACK_ASSETS.filter(function (a) { return String(a.id).toLowerCase() === key; })[0] ||
+        FUEL_EXTRA_PUMPS.filter(function (a) { return String(a.id).toLowerCase() === key; })[0] || null;
     }
 
     // Older records only have the vehicle name: find its asset where the name is clear.
@@ -3818,7 +3838,7 @@
       const select = document.getElementById('fuelVehicle');
       if (!select) return;
       const previous = select.value;
-      const assets = getAssets().filter(function (a) { return SVC.isSelectable(a) && SVC.yes(a.usesFuel === undefined ? 'Y' : a.usesFuel); });
+      const assets = getFuelAssets();
       select.innerHTML = '<option value="">Select vehicle or machine</option>' + groupedAssetOptions(assets) +
         '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
         '<option value="Other">Other</option></optgroup>';

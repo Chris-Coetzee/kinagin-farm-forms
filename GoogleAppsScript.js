@@ -423,9 +423,21 @@ function meterText(v) {
 }
 
 /** Assets for the phones. Selectable blank = worked out from the register status (Active / Under Repair). */
+// Diesel pumps the owner named that are not in the asset register (Dec 2026). They are served to the phones with the
+// assets (fuel form, under "Irrigation pumps") and get a Current Readings row in hours.
+var EXTRA_FUEL_ASSETS = [
+  { id: 'DAM1', name: 'Dam 1 Diesel Pump' },
+  { id: 'DAM3', name: 'Dam 3 Diesel Pump' },
+  { id: 'DAM6', name: 'Dam 6 Diesel Pump' },
+  { id: 'RVP1', name: 'JCB River Pump' }
+].map(function (p) {
+  return { id: p.id, name: p.name, type: 'Diesel irrigation pump', group: 'Irrigation pumps', make: '', model: p.name, rego: '', serial: '',
+    fuelType: 'Diesel', status: 'Active', selectable: 'Y', usesFuel: 'Y', meter: 'hours', trackService: 'Y', notes: '', extra: true };
+});
+
 function readAssets(ss) {
   var table = readTable(ensureAssetsSheet(ss), ASSET_KEYS);
-  return table.rows.filter(function (a) { return String(a.id || '') !== ''; }).map(function (a) {
+  var list = table.rows.filter(function (a) { return String(a.id || '') !== ''; }).map(function (a) {
     var status = String(a.status || '');
     var sel = String(a.selectable || '').trim();
     var st = status.trim().toLowerCase();
@@ -438,6 +450,10 @@ function readAssets(ss) {
       notes: String(a.notes || '')
     };
   });
+  var have = {};
+  list.forEach(function (a) { have[a.id.toLowerCase()] = true; });
+  EXTRA_FUEL_ASSETS.forEach(function (p) { if (!have[p.id.toLowerCase()]) list.push(p); });
+  return list;
 }
 
 function readServiceSettings(ss) {
@@ -953,6 +969,22 @@ function assetNameLookup(ss) {
   return map;
 }
 
+
+// Fuel records saved as vehicle "Other" whose Notes name the machine. Owner, Dec 2026: "Buggy 2" = Kubota ATV No 2 = A2,
+// "Buggy 3" = Kubota ATV No 3 = A3. "Irrigation" is NOT mapped: it may be any of the dam pumps or the JCB river pump.
+var NOTES_ASSET_ALIASES = [
+  { re: /\b(?:buggy|bungy)\s*(?:no\.?\s*)?([1-6])\b/i, id: function (m) { return 'A' + m[1]; } }
+];
+
+function assetIdFromNotes(notes) {
+  var s = String(notes || '');
+  for (var i = 0; i < NOTES_ASSET_ALIASES.length; i++) {
+    var m = NOTES_ASSET_ALIASES[i].re.exec(s);
+    if (m) return NOTES_ASSET_ALIASES[i].id(m);
+  }
+  return '';
+}
+
 /** Fuel / service rows from the Sheet as { tab, order, date, assetId, name, km, hours, text, by, notes }. */
 function collectFormRecords(ss) {
   var out = [];
@@ -978,6 +1010,7 @@ function collectFormRecords(ss) {
       if (d instanceof Date) d = Utilities.formatDate(d, tz, 'yyyy-MM-dd');
       var name = String(get(veh, i) || '').trim();
       var assetId = String(get(id, i) || '').trim() || names[name.toLowerCase()] || LEGACY_FUEL_NAMES[name.toLowerCase()] || '';
+      if (!assetId && /^(other|)$/i.test(name)) assetId = assetIdFromNotes(get(notes, i));
       out.push({ tab: t[0], order: out.length, date: svcYmd(d), assetId: assetId, name: name, km: svcNum(get(km, i)), hours: svcNum(get(hrs, i)),
         text: get(odoText, i), by: String(get(by, i) || '').trim(), notes: String(get(notes, i) || '') });
     }
@@ -1326,6 +1359,7 @@ function doPost(e) {
     }
 
     if (type === 'fuel' && !data.assetId && data.equipment) data.assetId = assetIdForName(ss, data.equipment);
+    if (type === 'fuel' && !data.assetId && /^(other|)$/i.test(String(data.equipment || '').trim())) data.assetId = assetIdFromNotes(data.notes);
     var valuesByHeader = buildValueMap(data, type);
     var row = headers.map(function (h) {
       return cellSafe(valuesByHeader[h] !== undefined ? valuesByHeader[h] : '');
