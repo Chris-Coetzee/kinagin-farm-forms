@@ -62,6 +62,13 @@
     .form-section { margin: 18px 0 8px; font-size: 1rem; color: #2d5a27; border-bottom: 1px solid #d8e4d2; padding-bottom: 4px; }
     .signoff-box { background: #f3f8f0; border: 1px solid #cfe0c6; border-radius: 8px; padding: 10px; }
     .row2 .field { margin-bottom: 16px; }
+    .repeat-row .pf { margin-bottom: 6px; }
+    .repeat-row select.p-select { margin-bottom: 10px; }
+    .repeat-row .pl { display: block; font-size: 12px; color: #555; margin: 0 0 2px; }
+    .repeat-row input.locked, .repeat-row select.locked { background: #eef2ee; color: #234; }
+    .locked-targets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .locked-targets .chip { background: #e3eee3; border: 1px solid #c5d8c5; border-radius: 12px; padding: 3px 10px; font-size: 14px; }
+    .repeat-row .p-note { margin: 4px 0 8px; }
     .repeat-row .row2 input, .repeat-row .row2 select { margin-bottom: 8px; }
     .home-heading { font-size: 0.95rem; color: #2d6a4f; margin: 10px 2px 0; }
     .sync-banner { background: #fff3cd; color: #6b5200; border-radius: 12px; padding: 14px 16px; font-size: 0.9rem; border-left: 5px solid #e0a800; }
@@ -254,7 +261,7 @@
           <div id="sprayBlocks" class="block-picker"></div>
         </div>
         <div class="field"><label>Crop</label>
-          <select name="crop" id="sprayCrop" required>
+          <select name="crop" id="sprayCrop" required onchange="refreshSprayPresets()">
             <option value="">Select blocks first</option>
             <option>Macadamia</option>
             <option>Avocado</option>
@@ -272,7 +279,7 @@
         </div>
         <div class="field">
           <label>Products</label>
-          <p class="note" style="margin-bottom:8px;">For each product: name, batch, rate and withholding period (WHP) from the label. Put 0 if the label has no WHP.</p>
+          <p class="note" style="margin-bottom:8px;">Pick the product and its active ingredient, group, targets, rate and withholding period (WHP) fill in. Type in the batch number. Choose Custom for anything not on the list. Put 0 if the label has no WHP.</p>
           <div id="sprayProducts"></div>
           <button type="button" class="secondary" onclick="addSprayProduct()">Add another product</button>
         </div>
@@ -1956,12 +1963,14 @@
         if (note) note.textContent = 'Choose either macadamia blocks or avocado blocks, not both.';
         if (field) field.value = '';
         if (cropSelectId === 'harvestCrop') harvestCropChanged();
+        if (cropSelectId === 'sprayCrop') refreshSprayPresets();
         return '';
       }
       if (note) note.textContent = crop ? 'Crop set from the block: ' + crop : '';
       if (field && field.value !== crop) {
         field.value = crop;
         if (cropSelectId === 'harvestCrop') harvestCropChanged();
+        if (cropSelectId === 'sprayCrop') refreshSprayPresets();
       }
       return crop;
     }
@@ -1981,20 +1990,245 @@
       'Husk rot', 'Cercospora spot', 'Pepper spot', 'Stem end rot', 'Scab', 'Other'
     ];
 
+    // ---- Spray products (Dec 2026): pick a product and its details fill in ----
+    // Built-in list used until the Chemicals tab has been downloaded (and if it never is).
+    // Same products as SEED_CHEMICALS in GoogleAppsScript.js (tests/chemicals.test.js checks they match).
+    // rate = min–max in rateUnit (null = check the label); WHP in days: whpAll for both crops, whpAvo / whpMac override it
+    // (null = check the label).
+    const FALLBACK_CHEMICALS = [
+      {"product": "Nordox", "active": "Cuprous oxide", "group": "M1", "type": "Fungicide", "targets": ["Anthracnose", "Husk spot"], "rateMin": 105, "rateMax": 130, "rateUnit": "g/100 L", "rateNote": "", "whpAll": 1, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Copper hydroxide", "active": "Copper hydroxide", "group": "M1", "type": "Fungicide", "targets": ["Anthracnose", "Husk spot"], "rateMin": 105, "rateMax": 130, "rateUnit": "g/100 L", "rateNote": "", "whpAll": 1, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Agri-fos 600", "active": "Phosphorous acid", "group": "P07", "type": "Fungicide", "targets": ["Phytophthora"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": 0, "whpAvo": null, "whpMac": null, "whpNote": "Nil (usually)"},
+      {"product": "Phosic", "active": "Phosphorous acid", "group": "P07", "type": "Fungicide", "targets": ["Phytophthora"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": 0, "whpAvo": null, "whpMac": null, "whpNote": "Nil (usually)"},
+      {"product": "Tipster", "active": "Acetamiprid", "group": "4A", "type": "Insecticide", "targets": ["Spotting bugs", "Thrips", "Scales"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Transform WG", "active": "Sulfoxaflor", "group": "4C", "type": "Insecticide", "targets": ["Spotting bugs", "Thrips"], "rateMin": 20, "rateMax": 40, "rateUnit": "g/100 L", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Trivor", "active": "Acetamiprid + pyriproxyfen", "group": "4A + 7C", "type": "Insecticide", "targets": ["Spotting bugs", "Scales"], "rateMin": 20, "rateMax": 40, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": null, "whpAvo": 28, "whpMac": 14, "whpNote": ""},
+      {"product": "Cyborg Plus", "active": "Beta-cyfluthrin + PBO", "group": "3A", "type": "Insecticide", "targets": ["Spotting bugs", "Nut borer"], "rateMin": 6.25, "rateMax": 12.5, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": 7, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Bulldock 25 EC", "active": "Beta-cyfluthrin", "group": "3A", "type": "Insecticide", "targets": ["Spotting bugs", "Nut borer"], "rateMin": 25, "rateMax": 50, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": 7, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Caribou", "active": "Methoxyfenozide", "group": "18", "type": "Insecticide", "targets": ["Nut borer", "Caterpillars", "Leafroller"], "rateMin": 25, "rateMax": 40, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": null, "whpAvo": 14, "whpMac": 28, "whpNote": ""},
+      {"product": "Vayego", "active": "Tetraniliprole", "group": "28", "type": "Insecticide", "targets": ["Seed weevil", "Spotting bugs"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Vertento", "active": "Plinazolin (isocycloseram)", "group": "30", "type": "Insecticide", "targets": ["Seed weevil", "Spotting bugs"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Acephate", "active": "Acephate", "group": "1B", "type": "Insecticide", "targets": ["Spotting bugs", "Thrips", "Caterpillars"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+      {"product": "Glyphosate (450 g/L)", "active": "Glyphosate", "group": "9", "type": "Herbicide", "targets": ["Under-tree weeds"], "rateMin": 1.6, "rateMax": 2.4, "rateUnit": "L/ha", "rateNote": "(annuals)", "whpAll": 0, "whpAvo": null, "whpMac": null, "whpNote": "Nil (directed spray)"},
+      {"product": "Glufosinate (Basta / Gamma)", "active": "Glufosinate-ammonium", "group": "10", "type": "Herbicide", "targets": ["Under-tree weeds"], "rateMin": 1, "rateMax": 5, "rateUnit": "L/ha", "rateNote": "", "whpAll": 0, "whpAvo": null, "whpMac": null, "whpNote": "Nil (usually)"}
+    ];
+    const CHEMICALS_KEY = 'kinaginChemicals';
+    const CUSTOM_PRODUCT = '__custom__';
+
+    function loadChemicalsCache() {
+      try {
+        const data = JSON.parse(localStorage.getItem(CHEMICALS_KEY) || 'null');
+        if (data && Array.isArray(data.chemicals) && data.chemicals.length) return data;
+      } catch (e) {}
+      return null;
+    }
+
+    // Downloaded Chemicals tab when there is one, else the built-in list.
+    function getChemicals() {
+      const cache = loadChemicalsCache();
+      return cache ? cache.chemicals : FALLBACK_CHEMICALS;
+    }
+
+    function findChemical(name) {
+      const key = String(name || '').trim().toLowerCase();
+      return getChemicals().filter(function (c) { return c.product.toLowerCase() === key; })[0] ||
+        FALLBACK_CHEMICALS.filter(function (c) { return c.product.toLowerCase() === key; })[0] || null;
+    }
+
+    function chemOrNull(v) {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(v);
+      return isFinite(n) ? n : null;
+    }
+
+    // WHP in days for the crop on the form; null = not in the table (check the label)
+    function chemWhp(chem, crop) {
+      const specific = crop === 'Avocado' ? chem.whpAvo : crop === 'Macadamia' ? chem.whpMac : null;
+      if (specific !== null && specific !== undefined) return specific;
+      return chem.whpAll === undefined ? null : chem.whpAll;
+    }
+
+    function chemNeedsCrop(chem) {
+      return chem.whpAvo !== null && chem.whpAvo !== undefined || chem.whpMac !== null && chem.whpMac !== undefined;
+    }
+
+    function chemRateText(chem) {
+      if (chem.rateMin === null || chem.rateMin === undefined) return '';
+      return chem.rateMax !== null && chem.rateMax !== undefined && chem.rateMax !== chem.rateMin ? chem.rateMin + '–' + chem.rateMax : String(chem.rateMin);
+    }
+
+    function sprayProductOptionsHtml(selected) {
+      const groups = {};
+      getChemicals().forEach(function (c) { (groups[c.type || 'Other'] = groups[c.type || 'Other'] || []).push(c); });
+      let html = '<option value="">Select product</option>';
+      ['Insecticide', 'Fungicide', 'Herbicide', 'Other'].forEach(function (type) {
+        if (!groups[type]) return;
+        html += '<optgroup label="' + (type === 'Other' ? 'Other products' : type + 's') + '">' + groups[type].map(function (c) {
+          return '<option value="' + esc(c.product) + '">' + esc(c.product) + '</option>';
+        }).join('') + '</optgroup>';
+      });
+      html += '<option value="' + CUSTOM_PRODUCT + '">Custom (type in the details myself)</option>';
+      if (selected && selected !== CUSTOM_PRODUCT && !findChemical(selected)) html += '<option value="' + esc(selected) + '">' + esc(selected) + '</option>';
+      return html;
+    }
+
+    function sprayField(label, inner) {
+      return '<div class="pf"><span class="pl">' + label + '</span>' + inner + '</div>';
+    }
+
     function addSprayProduct() {
       const row = document.createElement('div');
       row.className = 'repeat-row spray-product';
-      row.innerHTML = '<input type="text" placeholder="Product name (from the label)" class="p-name">' +
-        '<input type="text" placeholder="APVMA registration or permit no. (optional)" class="p-apvma">' +
-        '<input type="text" placeholder="Batch number (on the drum)" class="p-batch">' +
-        '<div class="row2"><input type="number" min="0" step="any" inputmode="decimal" placeholder="Rate" class="p-rate">' +
-        '<select class="p-unit"><option value="">Rate unit</option>' + RATE_UNITS.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></div>' +
-        '<input type="number" min="0" step="1" inputmode="numeric" placeholder="Withholding period, days (0 if none)" class="p-whp" oninput="updateSprayEhd()">' +
-        '<div class="product-targets"></div>' +
-        '<input type="text" placeholder="Other target (optional)" class="p-target-other">' +
+      row.innerHTML = '<select class="p-select" onchange="sprayProductChanged(this)">' + sprayProductOptionsHtml('') + '</select>' +
+        '<div class="p-details" style="display:none;">' +
+        '<div class="p-name-box" style="display:none;">' + sprayField('Product name', '<input type="text" placeholder="Product name (from the label)" class="p-name">') + '</div>' +
+        sprayField('Batch number (type this in)', '<input type="text" placeholder="Batch number (on the drum)" class="p-batch">') +
+        sprayField('Active ingredient', '<input type="text" placeholder="Active ingredient" class="p-active">') +
+        sprayField('Chemical group', '<input type="text" placeholder="Chemical group (e.g. 3A)" class="p-group">') +
+        sprayField('Rate', '<div class="row2"><input type="number" min="0" step="any" inputmode="decimal" placeholder="Rate" class="p-rate">' +
+          '<select class="p-unit"><option value="">Rate unit</option>' + RATE_UNITS.map(function (u) { return '<option>' + u + '</option>'; }).join('') + '</select></div>') +
+        sprayField('Withholding period, days (0 if none)', '<input type="number" min="0" step="1" inputmode="numeric" placeholder="Withholding period, days (0 if none)" class="p-whp" oninput="updateSprayEhd()">') +
+        sprayField('Target pest or disease', '<div class="product-targets"></div>') +
+        '<div class="p-other-box">' + sprayField('Other target', '<input type="text" placeholder="Other target (optional)" class="p-target-other">') + '</div>' +
+        sprayField('APVMA registration or permit no. (optional)', '<input type="text" placeholder="APVMA registration or permit no. (optional)" class="p-apvma">') +
+        '<p class="note p-note"></p></div>' +
         '<button type="button" class="mini" onclick="this.parentElement.remove(); updateSprayEhd();">Remove</button>';
       document.getElementById('sprayProducts').appendChild(row);
       fillProductTargets(row);
+    }
+
+    function setLocked(el, locked) {
+      if (!el) return;
+      if (el.tagName === 'SELECT') el.disabled = locked; else el.readOnly = locked;
+      el.classList.toggle('locked', locked);
+    }
+
+    // Product picked (or Custom): fill the details from the table, or open every field for typing.
+    function sprayProductChanged(select) {
+      const row = select.closest('.spray-product');
+      const value = select.value;
+      const wasMode = row.dataset.mode || '';
+      const q = function (c) { return row.querySelector(c); };
+      if (!value) {
+        row.dataset.mode = '';
+        q('.p-details').style.display = 'none';
+        updateSprayEhd();
+        return;
+      }
+      q('.p-details').style.display = 'block';
+      if (value === CUSTOM_PRODUCT) {
+        row.dataset.mode = 'custom';
+        row.dataset.chem = '';
+        row.dataset.targets = '';
+        row.dataset.rateNote = '';
+        if (wasMode !== 'custom') {
+          ['.p-name', '.p-active', '.p-group', '.p-rate', '.p-whp', '.p-target-other'].forEach(function (c) { q(c).value = ''; });
+          q('.p-unit').value = '';
+        }
+        q('.p-name-box').style.display = 'block';
+        q('.p-other-box').style.display = 'block';
+        ['.p-name', '.p-active', '.p-group', '.p-rate', '.p-whp'].forEach(function (c) { setLocked(q(c), false); });
+        setLocked(q('.p-unit'), false);
+        q('.p-rate').type = 'number';
+        q('.p-note').textContent = 'Custom product: fill in every detail from the label. Active ingredient and group are optional.';
+        fillProductTargets(row);
+        updateSprayEhd();
+        return;
+      }
+      const chem = findChemical(value);
+      if (!chem) return;
+      const fresh = wasMode !== 'listed' || row.dataset.chem !== chem.product;
+      row.dataset.mode = 'listed';
+      row.dataset.chem = chem.product;
+      applySprayPreset(row, chem, fresh);
+      // Spray type follows the first product picked (the worker can still change it)
+      const typeSelect = document.getElementById('sprayType');
+      if (typeSelect && !typeSelect.value && chem.type) {
+        typeSelect.value = chem.type;
+        sprayTypeChanged();
+      }
+      updateSprayEhd();
+    }
+
+    // Writes the table values into a row. Fields the table has no value for ("check the label") stay open for typing.
+    function applySprayPreset(row, chem, fresh) {
+      const q = function (c) { return row.querySelector(c); };
+      const cropEl = document.getElementById('sprayCrop');
+      const crop = cropEl ? cropEl.value : '';
+      const notes = [];
+      q('.p-name-box').style.display = 'none';
+      q('.p-other-box').style.display = 'none';
+      q('.p-name').value = chem.product;
+      q('.p-active').value = chem.active || '';
+      q('.p-group').value = chem.group || '';
+      ['.p-name', '.p-active', '.p-group'].forEach(function (c) { setLocked(q(c), true); });
+      // Rate
+      const rateText = chemRateText(chem);
+      const rateEl = q('.p-rate'), unitEl = q('.p-unit');
+      if (rateText && chem.rateUnit) {
+        if (!Array.from(unitEl.options).some(function (o) { return o.value === chem.rateUnit; })) {
+          const opt = document.createElement('option'); opt.textContent = chem.rateUnit; unitEl.appendChild(opt);
+        }
+        rateEl.type = 'text';
+        rateEl.value = rateText;
+        unitEl.value = chem.rateUnit;
+        setLocked(rateEl, true); setLocked(unitEl, true);
+        row.dataset.rateNote = chem.rateNote || '';
+        row.dataset.rateLocked = '1';
+        if (chem.rateNote) notes.push('Rate ' + chem.rateNote + '.');
+      } else {
+        if (row.dataset.rateLocked === '1' || fresh) { rateEl.value = ''; unitEl.value = ''; }
+        rateEl.type = 'number';
+        setLocked(rateEl, false); setLocked(unitEl, false);
+        row.dataset.rateNote = '';
+        row.dataset.rateLocked = '';
+        notes.push('Rate: not in your table. Check the label and type it in.');
+      }
+      // Withholding period (depends on the crop for some products)
+      const whpEl = q('.p-whp');
+      const whp = chemWhp(chem, crop);
+      if (whp !== null) {
+        whpEl.value = String(whp);
+        setLocked(whpEl, true);
+        row.dataset.whpLocked = '1';
+        if (chem.whpNote) notes.push('WHP in your table: ' + chem.whpNote + '. Confirm on the label.');
+        if (chemNeedsCrop(chem)) notes.push('WHP is for ' + crop.toLowerCase() + '.');
+      } else if (chemNeedsCrop(chem)) {
+        whpEl.value = '';
+        setLocked(whpEl, true);
+        row.dataset.whpLocked = '1';
+        notes.push('The withholding period depends on the crop. Tick the blocks first and it fills in.');
+      } else {
+        if (row.dataset.whpLocked === '1' || fresh) whpEl.value = '';
+        setLocked(whpEl, false);
+        row.dataset.whpLocked = '';
+        notes.push('Withholding period: not in your table. Check the label and type it in (0 if none).');
+      }
+      // Targets: all the main targets for the product, shown locked
+      row.dataset.targets = JSON.stringify(chem.targets || []);
+      q('.product-targets').innerHTML = '<div class="locked-targets">' + (chem.targets || []).map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div>';
+      q('.p-note').textContent = notes.join(' ');
+    }
+
+    // The crop on the form changed: refresh the WHP of every listed product
+    function refreshSprayPresets() {
+      document.querySelectorAll('.spray-product').forEach(function (row) {
+        if (row.dataset.mode !== 'listed') return;
+        const chem = findChemical(row.dataset.chem);
+        if (chem) applySprayPreset(row, chem, false);
+      });
+      updateSprayEhd();
+    }
+
+    // The product list was downloaded: rebuild the dropdowns, keeping what was picked
+    function refreshSprayProductLists() {
+      document.querySelectorAll('.spray-product').forEach(function (row) {
+        const select = row.querySelector('.p-select');
+        const keep = select.value;
+        select.innerHTML = sprayProductOptionsHtml(keep);
+        select.value = keep;
+      });
+      refreshSprayPresets();
     }
 
     function checkboxList(title, values) {
@@ -2004,6 +2238,7 @@
     }
 
     function fillProductTargets(row) {
+      if (row.dataset.mode === 'listed') return;   // a listed product keeps the targets from the table
       const box = row.querySelector('.product-targets');
       const type = document.getElementById('sprayType') ? document.getElementById('sprayType').value : '';
       if (type === 'Insecticide') box.innerHTML = checkboxList('Insects for this product', INSECT_OPTIONS);
@@ -2026,23 +2261,35 @@
 
     function collectSprayProducts() {
       return Array.from(document.querySelectorAll('.spray-product')).map(function (row) {
-        const targets = Array.from(row.querySelectorAll('.target-check:checked')).map(function (input) { return input.value; });
-        const other = row.querySelector('.p-target-other').value.trim();
-        if (other) targets.push(other);
+        const listed = row.dataset.mode === 'listed';
+        let targets;
+        if (listed) {
+          try { targets = JSON.parse(row.dataset.targets || '[]'); } catch (e) { targets = []; }
+        } else {
+          targets = Array.from(row.querySelectorAll('.target-check:checked')).map(function (input) { return input.value; });
+          const other = row.querySelector('.p-target-other').value.trim();
+          if (other) targets.push(other);
+        }
         const rateAmount = row.querySelector('.p-rate').value.trim();
         const rateUnit = row.querySelector('.p-unit').value;
+        const rateNote = listed ? (row.dataset.rateNote || '') : '';
         return {
           product: row.querySelector('.p-name').value.trim(),
+          source: listed ? 'list' : (row.dataset.mode === 'custom' ? 'custom' : ''),
+          listed: listed,
+          rateLocked: listed && row.dataset.rateLocked === '1',
+          activeIngredient: row.querySelector('.p-active').value.trim(),
+          chemGroup: row.querySelector('.p-group').value.trim(),
           apvma: row.querySelector('.p-apvma').value.trim(),
           batch: row.querySelector('.p-batch').value.trim(),
           rateAmount: rateAmount,
           rateUnit: rateUnit,
-          rate: rateAmount ? (rateAmount + ' ' + rateUnit).trim() : '',
+          rate: rateAmount ? (rateAmount + ' ' + rateUnit + (rateNote ? ' ' + rateNote : '')).trim() : '',
           whp: row.querySelector('.p-whp').value.trim(),
           targets: targets
         };
       }).filter(function (item) {
-        return item.product || item.batch || item.rateAmount || item.whp || item.apvma || item.targets.length;
+        return item.product || item.batch || item.rateAmount || item.whp || item.apvma || item.targets.length || item.activeIngredient || item.chemGroup;
       });
     }
 
@@ -2421,9 +2668,9 @@
         for (let i = 0; i < products.length; i++) {
           const p = products[i];
           const name = p.product || 'Product ' + (i + 1);
-          if (!p.product) return 'Each product needs a name.';
+          if (!p.product) return 'Choose a product for each row (or Custom and type the name).';
           if (!p.batch) return name + ': enter the batch number from the drum.';
-          if (!p.rateAmount || isNaN(Number(p.rateAmount))) return name + ': enter the rate.';
+          if (!p.rateAmount || (!p.rateLocked && isNaN(Number(p.rateAmount)))) return name + ': enter the rate.';
           if (!p.rateUnit) return name + ': choose the rate unit.';
           if (p.whp === '' || isNaN(Number(p.whp)) || Number(p.whp) < 0) return name + ': enter the withholding period in days (0 if the label has none).';
           if (!p.targets.length) return name + ': tick at least one target or write one in.';
@@ -2553,6 +2800,8 @@
         record.product = products.map(function (p) { return p.product; }).join('; ');
         record.apvma = products.map(function (p) { return p.apvma; }).join('; ');
         record.batch = products.map(function (p) { return p.batch; }).join('; ');
+        record.activeIngredient = products.some(function (p) { return p.activeIngredient; }) ? products.map(function (p) { return p.activeIngredient; }).join('; ') : '';
+        record.chemGroup = products.some(function (p) { return p.chemGroup; }) ? products.map(function (p) { return p.chemGroup; }).join('; ') : '';
         record.rate = products.map(function (p) { return p.rate; }).join('; ');
         record.whp = products.map(function (p) { return p.whp; }).join('; ');
         record.maxWhp = ehd.maxWhp;
@@ -3018,9 +3267,9 @@
     markLockedTiles();
     refreshUsers();
     refreshEmployees();
-    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); refreshAssets(); });
+    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); });
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); refreshAssets(); }
+      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); }
     });
 
     // ---- Sync: every record is kept on the phone and retried until the sheet confirms it ----
@@ -3417,6 +3666,7 @@
       refreshUsers();
       refreshEmployees();
       refreshAssets();
+      refreshChemicals();
       if (getSyncUrl()) syncPending({ force: true });
       return true;
     }
@@ -3703,6 +3953,42 @@
       }
     }
 
+    // Downloads the Chemicals tab (?action=chemicals) and keeps it so the spray form works offline.
+    let chemicalsRefreshing = false;
+    async function refreshChemicals() {
+      const url = getSyncUrl();
+      if (!url || chemicalsRefreshing) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      chemicalsRefreshing = true;
+      try {
+        const token = getSyncToken();
+        const query = 'action=chemicals' + (token ? '&token=' + encodeURIComponent(token) : '');
+        let data = null;
+        try {
+          const res = await fetch(url + (url.indexOf('?') === -1 ? '?' : '&') + query);
+          data = JSON.parse(await res.text());
+        } catch (e) {
+          try { data = await jsonp(url, token ? { action: 'chemicals', token: token } : { action: 'chemicals' }, 15000); } catch (e2) { data = null; }
+        }
+        noteKeyReply(data);
+        // An older script (before version 7) answers without chemicals: keep what the phone has.
+        if (data && data.status === 'ok' && Array.isArray(data.chemicals) && data.chemicals.length) {
+          const chemicals = data.chemicals.filter(function (c) { return c && c.product; }).map(function (c) {
+            return { product: String(c.product), active: String(c.active || ''), group: String(c.group === undefined ? '' : c.group),
+              type: String(c.type || ''), targets: Array.isArray(c.targets) ? c.targets.map(String) : [],
+              rateMin: chemOrNull(c.rateMin), rateMax: chemOrNull(c.rateMax), rateUnit: String(c.rateUnit || ''), rateNote: String(c.rateNote || ''),
+              whpAll: chemOrNull(c.whpAll), whpAvo: chemOrNull(c.whpAvo), whpMac: chemOrNull(c.whpMac), whpNote: String(c.whpNote || '') };
+          });
+          if (chemicals.length) {
+            try { localStorage.setItem(CHEMICALS_KEY, JSON.stringify({ url: url, chemicals: chemicals, fetchedAt: Date.now() })); } catch (e) {}
+            refreshSprayProductLists();
+          }
+        }
+      } finally {
+        chemicalsRefreshing = false;
+      }
+    }
+
     function fuelSourceChanged() {
       const bowser = document.getElementById('fuelSource').value === 'Farm bowser';
       document.getElementById('fuelMeterBox').style.display = bowser ? 'block' : 'none';
@@ -3981,12 +4267,14 @@
         refreshUsers();
         refreshEmployees();
         refreshAssets();
+        refreshChemicals();
         if (getSyncUrl()) syncPending({ force: true });
       } else {
         syncPending();
         refreshUsers();
         refreshEmployees();
         refreshAssets();
+        refreshChemicals();
       }
     });
 

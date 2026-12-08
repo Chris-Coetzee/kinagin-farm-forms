@@ -43,6 +43,23 @@ The Apps Script creates the tab if it is missing (or run `ensureEmployeesSheet` 
 
 The PIN name picker still comes from the **Users** tab, not this list.
 
+## Spray products: pick a product and the details fill in
+The **Chemicals** tab lists the products on the Spray form's dropdown. The Apps Script creates it (and fills it with the farm's chemical table) the first time version 7 runs, or run **Kinagin → Set up Chemicals tab**. One heading row, then one row per product; columns are found by heading.
+
+| Column | Meaning |
+|---|---|
+| Product | Name shown in the dropdown and saved on the record |
+| Active Ingredient, Group | Saved on the record (Spray Records columns **Active Ingredients** and **Chemical Groups**) |
+| Spray Type | Insecticide, Fungicide or Herbicide. Sets the form's Spray type when it is still blank and groups the dropdown |
+| Main Targets | Comma-separated. All of them are filled in and saved |
+| Rate Min, Rate Max, Rate Unit, Rate Note | Shown as `105–130 g/100 L`. Leave Rate Min blank for "check the label": the worker then types the rate. Unit must be one of mL/100 L, L/100 L, g/100 L, kg/100 L, mL/ha, L/ha, g/ha, kg/ha |
+| WHP Days (all crops) | Withholding period in days (0 = nil) |
+| WHP Avocado (days), WHP Macadamia (days) | Used instead of the all-crops value for that crop. The crop comes from the blocks ticked |
+| WHP Note | Shown to the worker, e.g. "Nil (usually)" |
+| Active | Blank or yes = shown; `no` hides the product |
+
+A blank WHP (and no crop value) means "check the label": the worker types it in. Picking **Custom** on the form opens every field for typing. Until a phone has downloaded the tab it uses the built-in list in `index.html` (`FALLBACK_CHEMICALS`, kept identical to `SEED_CHEMICALS` by `tests/chemicals.test.js`). The list needs the sync key, like Employees and Assets.
+
 ## Servicing: assets, service schedule and due warnings
 Three tabs in the Sheet drive this. The Apps Script creates any that are missing (or run **Kinagin → Set up servicing tabs**, which appears in the Sheet menu after a reload, or `setupServicingTabs` from the editor).
 
