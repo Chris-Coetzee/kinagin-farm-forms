@@ -34,6 +34,11 @@
     .product-targets label, .checkline { font-weight: 500; display: flex; align-items: center; gap: 8px; margin: 3px 0; }
     .product-targets input, .checkline input { width: auto; }
     .note { color: #666; font-size: 13px; margin: 6px 0 0; }
+    .service-warn { background: #fff6e0; color: #6a4b00; border: 2px solid #e0a800; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+    .service-warn.overdue { background: #fdecea; color: #8a1f11; border-color: #c0392b; }
+    .service-warn ul { margin: 8px 0 4px; padding-left: 18px; }
+    .service-warn li { margin: 4px 0; }
+    .service-warn .svc-tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,0.08); }
     .mini { background: #6c757d; margin-top: 0; padding: 8px 12px; width: auto; }
     .form-view { display: none; }
     .form-view.active { display: block; }
@@ -141,6 +146,10 @@
       <div class="form-card" onclick="openForm('fuel')">
         <h2>Diesel &amp; Petrol</h2>
         <p>Fuel usage by equipment</p>
+      </div>
+      <div class="form-card" onclick="openForm('service')">
+        <h2>Machinery Service</h2>
+        <p>Record a service on a vehicle, tractor, machine or pump</p>
       </div>
       <div class="form-card" onclick="openForm('compost')">
         <h2>Compost Treatment</h2>
@@ -873,6 +882,7 @@
     <!-- Fuel Form -->
     <div id="fuel" class="form-view">
       <div class="success" id="fuelSuccess">Fuel record saved.</div>
+      <div id="fuelServiceWarn" class="service-warn" style="display:none;" role="alert"></div>
       <form onsubmit="return saveForm(event, 'fuel')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Fuel Type</label>
@@ -881,66 +891,9 @@
             <option value="Petrol">Petrol</option>
           </select>
         </div>
-        <div class="field"><label>Vehicle</label>
-          <select name="equipment" id="fuelVehicle" required onchange="fuelVehicleChanged()">
-            <option value="">Select vehicle</option>
-            <option>2022 GREAT WALL CANNON</option>
-            <option>2022 GREAT WALL CANNON (PREVIOUSLY 422FY9</option>
-            <option>2018 TOYOTA HILUX</option>
-            <option>2017 FORD RANGER</option>
-            <option>2016 FORD RANGER 3.2 (4X4), PU XLS, PXII, DUAL CAB UTILITY</option>
-            <option>1991 TOYOTA LANDCRUISER</option>
-            <option>2013 TOYOTA HILUX UTE</option>
-            <option>2013 TOYOTA HILUX SR (4X4), KUN26R, MY12, C/CHAS</option>
-            <option>2010 TOYOTA CAMRY HYBRID, AHV40R, 4D SEDAN</option>
-            <option>2005 HOLDEN RODEO LX, RA, C/CHAS (PREVIOUSLY ATO13B)</option>
-            <option>2000 MAZDA BRAVO</option>
-            <option>1988 TOYOTA LANDCRUISER HJ75</option>
-            <option>HOLDEN RODEO</option>
-            <option>OLD HOLDEN RODEO</option>
-            <option>International Tip Truck</option>
-            <option>UD CWAH5 Truck</option>
-            <option>Yamaha Agbike 2000</option>
-            <option>YU1004-1</option>
-            <option>YU1004</option>
-            <option>John Deere 7R 230</option>
-            <option>Massey Ferguson 5711ES.D4</option>
-            <option>John Deere 6110M</option>
-            <option>John Deere 3038R</option>
-            <option>Iseki TG6490</option>
-            <option>Massey Ferguson MF5711SL</option>
-            <option>New Holland T7060</option>
-            <option>Massey Ferguson 275</option>
-            <option>N9400 TRX</option>
-            <option>Fendt 714</option>
-            <option>STX 375 Steiger</option>
-            <option>John Deere 6620</option>
-            <option>New Holland TM165 4WD Cab Tractor</option>
-            <option>Ford 5000 Special Cane Tractor</option>
-            <option>Massey Ferguson 135/188 Tractor</option>
-            <option>John Deere 3140 Tractor</option>
-            <option>SHIBAURA 8340 Tractor</option>
-            <option>John Deere 6110</option>
-            <option>John Deere 8450</option>
-            <option>Ford 5000 Tractor</option>
-            <option>Chipper Yellow</option>
-            <option>Chipper Grinder</option>
-            <option>John Deere 710G Backhoe</option>
-            <option>Komatsu Dump Truck HD200 No. 2</option>
-            <option>Komatsu Dump Truck HD200 No. 3</option>
-            <option>Caterpillar 12G Grader</option>
-            <option>Grader 2153</option>
-            <option>Dynapac Roller CA251 / CA30D</option>
-            <option>Roller and Roller and Drum</option>
-            <option>Caterpillar 615 Elevating Motor Scraper</option>
-            <option>Woodchipper</option>
-            <option>GT26 Deluxe Yanmar 10HP 3600RPM</option>
-            <option>Sawdust Machine</option>
-            <option>JLG Scissor Lift 7.7M</option>
-            <option>Pressure Washer</option>
-            <option>Whipper Snippers/ Chainsaws</option>
-            <option value="Other">Other</option>
-          </select>
+        <div class="field"><label>Vehicle or machine</label>
+          <select name="vehiclePick" id="fuelVehicle" required onchange="fuelVehicleChanged()"></select>
+          <p class="note">List from the asset register. Not on the list? Choose Other and say what it was in Notes.</p>
         </div>
         <div class="field"><label>Filled from</label>
           <select name="fillSource" id="fuelSource" required onchange="fuelSourceChanged()">
@@ -958,9 +911,10 @@
         </div>
         <div class="field"><label>Litres</label><input type="number" id="fuelLitres" name="litres" step="0.1" min="0" inputmode="decimal" required></div>
         <div class="row2">
-          <div class="field"><label>Odometer, km (optional)</label><input type="number" name="odometer" min="0" step="1" inputmode="numeric"></div>
-          <div class="field"><label>Engine hours (optional)</label><input type="number" name="engineHours" min="0" step="0.1" inputmode="decimal"></div>
+          <div class="field" id="fuelKmBox"><label>Odometer, km (optional)</label><input type="number" id="fuelKm" name="odometer" min="0" step="1" inputmode="numeric"></div>
+          <div class="field" id="fuelHoursBox"><label>Engine hours (optional)</label><input type="number" id="fuelHours" name="engineHours" min="0" step="0.1" inputmode="decimal"></div>
         </div>
+        <p class="note" id="fuelReadingNote" style="margin:-8px 0 12px;"></p>
         <div class="field"><label>Filled By</label>
           <select name="operator" class="people" required></select>
         </div>
@@ -972,6 +926,38 @@
         </div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Save Fuel Record</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Machinery Service (Dec 2026): open form, Done by required. Resets the Service Schedule row. -->
+    <div id="service" class="form-view">
+      <div class="success" id="serviceSuccess">Service record saved. The service schedule will update when it reaches the Google Sheet.</div>
+      <form onsubmit="return saveForm(event, 'service')">
+        <div class="field"><label>Vehicle or machine</label>
+          <select name="assetPick" id="serviceAsset" required onchange="serviceAssetChanged()"></select>
+        </div>
+        <div id="serviceDueBox" class="service-warn" style="display:none;"></div>
+        <div class="field"><label>Service type</label>
+          <select name="serviceTypePick" id="serviceType" required onchange="serviceTypeChanged()"></select>
+          <p class="note">Service types come from the Service Schedule for this machine.</p>
+        </div>
+        <div class="field" id="serviceTypeOtherBox" style="display:none;"><label>Other service type</label><input type="text" name="serviceTypeOther" id="serviceTypeOther" placeholder="e.g. Hydraulic filter, Air filter, 500 h service"></div>
+        <div class="field"><label>Date of service</label><input type="date" name="date" required></div>
+        <div class="row2">
+          <div class="field" id="serviceKmBox"><label>Odometer, km (optional)</label><input type="number" id="serviceKm" name="odometer" min="0" step="1" inputmode="numeric"></div>
+          <div class="field" id="serviceHoursBox"><label>Engine hours (optional)</label><input type="number" id="serviceHours" name="engineHours" min="0" step="0.1" inputmode="decimal"></div>
+        </div>
+        <p class="note" id="serviceReadingNote" style="margin:-8px 0 12px;"></p>
+        <div class="field"><label>Work done</label><textarea name="workDone" required placeholder="e.g. Engine oil and filter changed, greased all points"></textarea></div>
+        <div class="field"><label>Parts used (optional)</label><input type="text" name="parts" placeholder="e.g. Oil filter, 15 L 15W-40"></div>
+        <div class="field"><label>Done by</label><select name="doneBy" class="people" required></select></div>
+        <div class="field"><label>Cost, $ (optional)</label><input type="number" name="cost" min="0" step="0.01" inputmode="decimal"></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Photo (optional)</label><input type="file" name="photo" accept="image/*" capture="environment" onchange="previewPhoto(this, 'servicePreview')"></div>
+        <img id="servicePreview" class="photo-preview" style="display:none;">
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Service Record</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
     </div>
@@ -1566,9 +1552,10 @@
 
   <script src="vendor/jsQR.js"></script>
   <script src="qr-scan.js"></script>
+  <script src="service-due.js"></script>
   <script>
     // ---- Kinagin Farm Forms: Freshcare FSQ5 update (Dec 2026) ----
-    const FORM_VERSION = 'FSQ5-2026.12b';
+    const FORM_VERSION = 'FSQ5-2026.12c';
     const BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
     const STORE_KEY = 'kinaginRecords';
     const FUEL_MAX_LITRES = 1500;
@@ -1604,8 +1591,62 @@
       harvest: 'Harvest', fuel: 'Fuel', chemical: 'Chemical stock', calibration: 'Calibration',
       maintenance: 'Maintenance / cleaning', car: 'Corrective action', training: 'Training', visitor: 'Visitor',
       chemauth: 'Chemical authorisation', bait: 'Bait station check', pestsighting: 'Pest sighting', complaint: 'Complaint',
-      packing: 'Packing record', process: 'Process monitoring', compost: 'Compost treatment'
+      packing: 'Packing record', process: 'Process monitoring', compost: 'Compost treatment', service: 'Machinery service'
     };
+    // Built-in list used until the Assets tab has been downloaded (and if it never is).
+    // Generated from Assets_import.csv (register 30 Nov 2026): the vehicles that were on the old fuel list,
+    // minus Scrap Yard / Stolen. [id, name, group, meter, rego]. Names = the old fuel names, so they also
+    // map older text-only fuel records to an asset.
+    const FALLBACK_ASSETS = [
+      ["v1", "2022 GREAT WALL CANNON", "Utes & cars", "km", "423FY9"],
+      ["v2", "2022 GREAT WALL CANNON (PREVIOUSLY 422FY9", "Utes & cars", "km", "382PT4"],
+      ["v3", "2018 TOYOTA HILUX", "Utes & cars", "km", "505 ZQM"],
+      ["v4", "2017 FORD RANGER", "Utes & cars", "km", "494ZIH"],
+      ["v5", "2016 FORD RANGER 3.2 (4X4), PU XLS, PXII, DUAL CAB UTILITY", "Utes & cars", "km", "118 XAG"],
+      ["v6", "1991 TOYOTA LANDCRUISER", "Utes & cars", "km", "522 DZF"],
+      ["v7", "2013 TOYOTA HILUX UTE", "Utes & cars", "km", "978 AE8"],
+      ["v8", "2013 TOYOTA HILUX SR (4X4), KUN26R, MY12, C/CHAS", "Utes & cars", "km", "515 XTN"],
+      ["v9", "2010 TOYOTA CAMRY HYBRID, AHV40R, 4D SEDAN", "Utes & cars", "km", "372 XPI"],
+      ["v10", "2005 HOLDEN RODEO LX, RA, C/CHAS (PREVIOUSLY ATO13B)", "Utes & cars", "km", "487 YXW"],
+      ["v11", "2000 MAZDA BRAVO", "Utes & cars", "km", ""],
+      ["v12", "1988 TOYOTA LANDCRUISER HJ75", "Utes & cars", "km", ""],
+      ["v13", "HOLDEN RODEO", "Utes & cars", "km", "114ZKW"],
+      ["v14", "OLD HOLDEN RODEO", "Utes & cars", "km", ""],
+      ["v17", "International Tip Truck", "Trucks & bus", "km", ""],
+      ["v20", "UD CWAH5 Truck", "Trucks & bus", "km", ""],
+      ["v24", "Yamaha Agbike 2000", "ATVs, UTVs & bikes", "km", ""],
+      ["T1", "YU1004-1", "Tractors", "hours", ""],
+      ["T2", "YU1004", "Tractors", "hours", ""],
+      ["T3", "John Deere 7R 230", "Tractors", "hours", ""],
+      ["T4", "Massey Ferguson 5711ES.D4", "Tractors", "hours", ""],
+      ["T5", "John Deere 6110M", "Tractors", "hours", ""],
+      ["T6", "John Deere 3038R", "Tractors", "hours", ""],
+      ["T7", "Iseki TG6490", "Tractors", "hours", ""],
+      ["T8", "Massey Ferguson MF5711SL (56579C)", "Tractors", "hours", "56579C"],
+      ["T9", "Massey Ferguson MF5711SL (56578C)", "Tractors", "hours", "56578C"],
+      ["T10", "New Holland T7060", "Tractors", "hours", "C84543"],
+      ["T12", "N9400 TRX", "Tractors", "hours", ""],
+      ["T14", "STX 375 Steiger", "Tractors", "hours", "59664"],
+      ["T15", "John Deere 6620", "Tractors", "hours", "A2850"],
+      ["T16", "New Holland TM165 4WD Cab Tractor", "Tractors", "hours", ""],
+      ["T17", "Ford 5000 Special Cane Tractor", "Tractors", "hours", ""],
+      ["T22", "John Deere 6110", "Tractors", "hours", ""],
+      ["T23", "John Deere 8450", "Tractors", "hours", ""],
+      ["T24", "Ford 5000 Tractor", "Tractors", "hours", ""],
+      ["BH1", "John Deere 710G Backhoe", "Heavy machinery", "hours", ""],
+      ["DT1", "Komatsu Dump Truck HD200 No. 2", "Heavy machinery", "hours", ""],
+      ["DT2", "Komatsu Dump Truck HD200 No. 3", "Heavy machinery", "hours", ""],
+      ["MG1", "Caterpillar 12G Grader", "Heavy machinery", "hours", ""],
+      ["MG2", "Grader 2153", "Heavy machinery", "hours", ""],
+      ["R02", "Roller and Roller and Drum", "Heavy machinery", "hours", ""],
+      ["RO1", "Dynapac Roller CA251 / CA30D", "Heavy machinery", "hours", ""],
+      ["SC1", "Caterpillar 615 Elevating Motor Scraper", "Heavy machinery", "hours", ""],
+      ["SL1", "JLG Scissor Lift 7.7M", "Heavy machinery", "hours", ""],
+      ["WH1", "Woodchipper", "Heavy machinery", "hours", ""],
+      ["WH2", "GT26 Deluxe Yanmar 10HP 3600RPM", "Heavy machinery", "hours", ""],
+      ["WH3", "Sawdust Machine", "Heavy machinery", "hours", ""],
+      ["WS16", "Pressure Washer", "Small engines", "none", ""]
+    ].map(function (a) { return { id: a[0], name: a[1], group: a[2], meter: a[3], rego: a[4], selectable: 'Y', usesFuel: 'Y', trackService: 'Y' }; });
 
     function pad2(n) { return String(n).padStart(2, '0'); }
 
@@ -1771,7 +1812,8 @@
       document.querySelectorAll('.success').forEach(function (el) { el.style.display = 'none'; });
       setDefaultDates(view);
       restoreCompletedBy(view);
-      if (id === 'fuel') { setupFuelSignature(); fuelSourceChanged(); }
+      if (id === 'fuel') { setupFuelSignature(); fuelSourceChanged(); fillFuelVehicles(); }
+      if (id === 'service') fillServiceAssets();
       if (id === 'spray') updateSprayEhd();
       if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
       if (id === 'fertigation') fertMethodChanged();
@@ -2410,7 +2452,14 @@
         if (result.status === 'caution' && !confirm('A recent spray on this block has no withholding period recorded. Have you checked the label? Tap OK to save.')) return 'cancel';
       }
       if (type === 'fuel') {
-        if (form.elements['equipment'].value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
+        const fuelPick = form.elements['vehiclePick'];
+        if (fuelPick.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
+        const fuelAsset = pickedAsset(fuelPick);
+        if (fuelAsset) {
+          const meter = SVC.normMeter(fuelAsset.meter);
+          if (meter === 'km' && SVC.num(form.elements['odometer'].value) === null) return 'Enter the odometer (km) for ' + fuelAsset.name + '.';
+          if (meter === 'hours' && SVC.num(form.elements['engineHours'].value) === null) return 'Enter the engine hours for ' + fuelAsset.name + '.';
+        }
         const litres = parseFloat(form.elements['litres'].value);
         if (isNaN(litres) || litres <= 0) return 'Enter the litres filled.';
         if (litres > FUEL_MAX_LITRES) return 'Litres (' + litres + ') is more than ' + FUEL_MAX_LITRES + ' L. Check the number – a meter reading may have gone in the Litres box.';
@@ -2431,6 +2480,29 @@
           }
         }
         if (!fuelSignatureHasInk()) return 'Please sign before saving.';
+        delete form.dataset.readingLower;
+        const low = lowerReading(fuelAsset, form.elements['odometer'].value, form.elements['engineHours'].value);
+        if (low) {
+          if (!confirm('This reading (' + SVC.fmt(low.value) + ' ' + low.unit + ') is LOWER than the last known reading for ' + fuelAsset.name + ': ' +
+            SVC.fmt(low.last) + ' ' + low.unit + (low.from ? ' (' + low.from + ')' : '') + '. Check the meter. Save anyway?')) return 'cancel';
+          form.dataset.readingLower = 'Yes';
+        }
+      }
+      if (type === 'service') {
+        const svcAsset = pickedAsset(form.elements['assetPick']);
+        if (!svcAsset) return 'Choose the vehicle or machine.';
+        const svcMeter = SVC.normMeter(svcAsset.meter);
+        if (svcMeter === 'km' && SVC.num(form.elements['odometer'].value) === null) return 'Enter the odometer (km) at the service.';
+        if (svcMeter === 'hours' && SVC.num(form.elements['engineHours'].value) === null) return 'Enter the engine hours at the service.';
+        if (form.elements['serviceTypePick'].value === '__other' && !form.elements['serviceTypeOther'].value.trim()) return 'Type the service type.';
+        if (form.elements['date'].value > localDateString()) return 'The service date cannot be in the future.';
+        delete form.dataset.readingLower;
+        const svcLow = lowerReading(svcAsset, form.elements['odometer'].value, form.elements['engineHours'].value);
+        if (svcLow) {
+          if (!confirm('This reading (' + SVC.fmt(svcLow.value) + ' ' + svcLow.unit + ') is LOWER than the last known reading for ' + svcAsset.name + ': ' +
+            SVC.fmt(svcLow.last) + ' ' + svcLow.unit + (svcLow.from ? ' (' + svcLow.from + ')' : '') + '. Check the meter. Save anyway?')) return 'cancel';
+          form.dataset.readingLower = 'Yes';
+        }
       }
       if (type === 'fertigation') {
         if (Number(form.elements['rateAmount'].value) <= 0) return 'Enter the rate.';
@@ -2520,6 +2592,29 @@
         record.meterGap = form.dataset.meterGap || '';
         delete form.dataset.meterGap;
         record.signature = document.getElementById('fuelSignature').toDataURL('image/jpeg', 0.6);
+        const pick = record.vehiclePick || '';
+        delete record.vehiclePick;
+        const asset = pick.indexOf('asset:') === 0 ? findAsset(pick.slice(6)) : null;
+        record.equipment = asset ? asset.name : pick;        // display name, as before
+        record.assetId = asset ? asset.id : assetIdForName(pick);
+        record.readingLower = form.dataset.readingLower || '';
+        delete form.dataset.readingLower;
+        const warnings = serviceWarningsFor(record.assetId, null, record);
+        record.serviceWarning = warnings.map(function (w) { return w.status + ': ' + w.text; }).join(' | ');
+        form.dataset.serviceWarnings = JSON.stringify(warnings);
+      }
+      if (type === 'service') {
+        const svcPick = record.assetPick || '';
+        delete record.assetPick;
+        const svcAsset = svcPick.indexOf('asset:') === 0 ? findAsset(svcPick.slice(6)) : null;
+        record.assetId = svcAsset ? svcAsset.id : '';
+        record.assetName = svcAsset ? svcAsset.name : '';
+        record.equipment = record.assetName;
+        record.serviceType = record.serviceTypePick === '__other' ? String(record.serviceTypeOther || '').trim() : record.serviceTypePick;
+        delete record.serviceTypePick;
+        delete record.serviceTypeOther;
+        if (form.dataset.readingLower) record.notes = ((record.notes || '') + ' [Reading lower than last known]').trim();
+        delete form.dataset.readingLower;
       }
       if (type === 'maintenance') {
         if (record.activity === 'Slashing / mowing') {
@@ -2923,9 +3018,9 @@
     markLockedTiles();
     refreshUsers();
     refreshEmployees();
-    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); });
+    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); refreshAssets(); });
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); }
+      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); refreshAssets(); }
     });
 
     // ---- Sync: every record is kept on the phone and retried until the sheet confirms it ----
@@ -3321,6 +3416,7 @@
       if (options.confirm !== false) alert('Sync key saved on this phone');
       refreshUsers();
       refreshEmployees();
+      refreshAssets();
       if (getSyncUrl()) syncPending({ force: true });
       return true;
     }
@@ -3391,8 +3487,220 @@
     // ---- Fuel ----
     function fuelVehicleChanged() {
       const notes = document.getElementById('fuelNotes');
-      const vehicle = document.getElementById('fuelVehicle').value;
-      setRequired(notes, vehicle === 'Other');
+      const select = document.getElementById('fuelVehicle');
+      setRequired(notes, select.value === 'Other');
+      applyMeter(pickedAsset(select), document.getElementById('fuelKmBox'), document.getElementById('fuelHoursBox'),
+        document.getElementById('fuelKm'), document.getElementById('fuelHours'), document.getElementById('fuelReadingNote'));
+    }
+
+    // ---- Servicing (Dec 2026): assets from the register, service schedule, due warnings ----
+    const ASSETS_KEY = 'kinaginAssets';
+    const FUEL_EXTRAS = ['Chipper Yellow', 'Chipper Grinder', 'Whipper Snippers/ Chainsaws'];
+    const GROUP_ORDER = ['Utes & cars', 'Trucks & bus', 'ATVs, UTVs & bikes', 'Tractors', 'Heavy machinery', 'Orchard machinery',
+      'Irrigation pumps', 'Small engines', 'Trailers & implements', 'Workshop equipment', 'Other'];
+    const SVC = window.KinaginService;
+
+    function loadAssetCache() {
+      try {
+        const data = JSON.parse(localStorage.getItem(ASSETS_KEY) || 'null');
+        if (data && Array.isArray(data.assets) && data.assets.length) return data;
+      } catch (e) {}
+      return null;
+    }
+
+    // Downloaded Assets tab when there is one, else the built-in list.
+    function getAssets() {
+      const cache = loadAssetCache();
+      return cache ? cache.assets : FALLBACK_ASSETS;
+    }
+
+    function getSchedule() {
+      const cache = loadAssetCache();
+      return cache && Array.isArray(cache.schedule) ? cache.schedule : [];
+    }
+
+    function getServiceSettings() {
+      const cache = loadAssetCache();
+      return SVC.settings(cache && cache.settings);
+    }
+
+    function findAsset(id) {
+      const key = String(id || '').toLowerCase();
+      return getAssets().filter(function (a) { return String(a.id).toLowerCase() === key; })[0] ||
+        FALLBACK_ASSETS.filter(function (a) { return String(a.id).toLowerCase() === key; })[0] || null;
+    }
+
+    // Older records only have the vehicle name: find its asset where the name is clear.
+    function assetIdForName(name) {
+      const key = String(name || '').trim().toLowerCase();
+      if (!key) return '';
+      const hit = getAssets().concat(FALLBACK_ASSETS).filter(function (a) { return String(a.name).trim().toLowerCase() === key; })[0];
+      return hit ? hit.id : '';
+    }
+
+    function assetLabel(a) {
+      let label = a.name;
+      if (a.rego && label.replace(/\s/g, '').toUpperCase().indexOf(String(a.rego).replace(/\s/g, '').toUpperCase()) === -1) label += ' – ' + a.rego;
+      return label + ' [' + a.id + ']';
+    }
+
+    function groupedAssetOptions(assets) {
+      const groups = {};
+      assets.forEach(function (a) { (groups[a.group || 'Other'] = groups[a.group || 'Other'] || []).push(a); });
+      const names = Object.keys(groups).sort(function (x, y) {
+        const ix = GROUP_ORDER.indexOf(x), iy = GROUP_ORDER.indexOf(y);
+        return (ix === -1 ? 99 : ix) - (iy === -1 ? 99 : iy) || x.localeCompare(y);
+      });
+      return names.map(function (g) {
+        return '<optgroup label="' + esc(g) + '">' + groups[g].map(function (a) {
+          return '<option value="asset:' + esc(a.id) + '">' + esc(assetLabel(a)) + '</option>';
+        }).join('') + '</optgroup>';
+      }).join('');
+    }
+
+    function fillFuelVehicles() {
+      const select = document.getElementById('fuelVehicle');
+      if (!select) return;
+      const previous = select.value;
+      const assets = getAssets().filter(function (a) { return SVC.isSelectable(a) && SVC.yes(a.usesFuel === undefined ? 'Y' : a.usesFuel); });
+      select.innerHTML = '<option value="">Select vehicle or machine</option>' + groupedAssetOptions(assets) +
+        '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
+        '<option value="Other">Other</option></optgroup>';
+      if (previous && Array.prototype.some.call(select.options, function (o) { return o.value === previous; })) select.value = previous;
+      fuelVehicleChanged();
+    }
+
+    function fillServiceAssets() {
+      const select = document.getElementById('serviceAsset');
+      if (!select) return;
+      const previous = select.value;
+      const assets = getAssets().filter(function (a) { return SVC.isSelectable(a); });
+      select.innerHTML = '<option value="">Select vehicle or machine</option>' + groupedAssetOptions(assets);
+      if (previous && Array.prototype.some.call(select.options, function (o) { return o.value === previous; })) select.value = previous;
+      serviceAssetChanged();
+    }
+
+    function pickedAsset(select) {
+      const v = select ? select.value : '';
+      return v.indexOf('asset:') === 0 ? findAsset(v.slice(6)) : null;
+    }
+
+    // Shows km and/or hours for the asset's meter and makes that reading required.
+    function applyMeter(asset, kmBox, hoursBox, kmInput, hoursInput, note) {
+      const meter = asset ? SVC.normMeter(asset.meter) : 'none';
+      const needKm = meter === 'km', needHours = meter === 'hours';
+      setRequired(kmInput, needKm);
+      setRequired(hoursInput, needHours);
+      kmBox.querySelector('label').textContent = needKm ? 'Odometer, km (required)' : 'Odometer, km (optional)';
+      hoursBox.querySelector('label').textContent = needHours ? 'Engine hours (required)' : 'Engine hours (optional)';
+      kmBox.style.display = asset && needHours ? 'none' : '';
+      hoursBox.style.display = asset && needKm ? 'none' : '';
+      if (note) {
+        if (!asset) { note.textContent = ''; return; }
+        const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords());
+        const val = needKm ? last.km : (needHours ? last.hours : null);
+        note.textContent = val === null ? (needKm || needHours ? 'No earlier reading for this ' + (needKm ? 'odometer' : 'hour meter') + ' yet.' : '')
+          : 'Last known: ' + SVC.fmt(val) + (needKm ? ' km' : ' h') + (last[(needKm ? 'km' : 'hours') + 'From'] ? ' (' + last[(needKm ? 'km' : 'hours') + 'From'] + ')' : '') + '.';
+      }
+    }
+
+    // Due / overdue services for one asset, with this reading laid over what is known.
+    function serviceWarningsFor(assetId, reading, extraRecord) {
+      if (!assetId) return [];
+      const records = loadRecords().concat(extraRecord ? [extraRecord] : []);
+      const rows = SVC.overlayRecords(getSchedule(), records).filter(function (r) { return String(r.assetId).toLowerCase() === String(assetId).toLowerCase(); });
+      return SVC.dueList(rows, getServiceSettings(), localDateString()).map(function (x) {
+        return { status: x.result.status, text: SVC.message(x.row, x.result) };
+      });
+    }
+
+    // Returns null when fine, else { last, unit, from } for a reading below the last known one.
+    function lowerReading(asset, km, hours) {
+      if (!asset) return null;
+      const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords());
+      const k = SVC.num(km), h = SVC.num(hours);
+      if (k !== null && last.km !== null && k < last.km) return { value: k, last: last.km, unit: 'km', from: last.kmFrom };
+      if (h !== null && last.hours !== null && h < last.hours) return { value: h, last: last.hours, unit: 'h', from: last.hoursFrom };
+      return null;
+    }
+
+    function showServiceWarnings(boxId, warnings, title) {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      if (!warnings || !warnings.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+      const overdue = warnings.some(function (w) { return w.status === 'Overdue'; });
+      box.className = 'service-warn' + (overdue ? ' overdue' : '');
+      box.innerHTML = '<strong>' + esc(title || (overdue ? 'Service overdue' : 'Service due soon')) + '</strong><ul>' +
+        warnings.map(function (w) { return '<li><span class="svc-tag">' + esc(w.status) + '</span> ' + esc(w.text) + '</li>'; }).join('') +
+        '</ul><p class="note">Tell the workshop or Chris. Record the service with the Machinery Service form when it is done.</p>' +
+        '<button type="button" class="secondary" onclick="this.parentNode.style.display=\'none\'">OK</button>';
+      box.style.display = 'block';
+    }
+
+    function serviceAssetChanged() {
+      const select = document.getElementById('serviceAsset');
+      if (!select) return;
+      const asset = pickedAsset(select);
+      applyMeter(asset, document.getElementById('serviceKmBox'), document.getElementById('serviceHoursBox'),
+        document.getElementById('serviceKm'), document.getElementById('serviceHours'), document.getElementById('serviceReadingNote'));
+      const typeSel = document.getElementById('serviceType');
+      const previous = typeSel.value;
+      const types = [];
+      if (asset) {
+        SVC.overlayRecords(getSchedule(), loadRecords()).forEach(function (r) {
+          if (String(r.assetId).toLowerCase() !== String(asset.id).toLowerCase()) return;
+          const t = String(r.serviceType || '').trim();
+          if (t && types.indexOf(t) === -1) types.push(t);
+        });
+      }
+      if (types.indexOf('General service') === -1) types.push('General service');
+      typeSel.innerHTML = '<option value="">Select service</option>' + types.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') +
+        '<option value="__other">Other (type it below)</option>';
+      if (previous && Array.prototype.some.call(typeSel.options, function (o) { return o.value === previous; })) typeSel.value = previous;
+      serviceTypeChanged();
+      const due = asset ? serviceWarningsFor(asset.id) : [];
+      showServiceWarnings('serviceDueBox', due, due.length ? 'Due on this machine' : '');
+    }
+
+    function serviceTypeChanged() {
+      const other = document.getElementById('serviceType').value === '__other';
+      document.getElementById('serviceTypeOtherBox').style.display = other ? '' : 'none';
+      setRequired(document.getElementById('serviceTypeOther'), other);
+    }
+
+    // Downloads Assets + Service Schedule (?action=assets) and keeps them for offline use.
+    let assetsRefreshing = false;
+    async function refreshAssets() {
+      const url = getSyncUrl();
+      if (!url || assetsRefreshing) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      assetsRefreshing = true;
+      try {
+        const token = getSyncToken();
+        const query = 'action=assets' + (token ? '&token=' + encodeURIComponent(token) : '');
+        let data = null;
+        try {
+          const res = await fetch(url + (url.indexOf('?') === -1 ? '?' : '&') + query);
+          data = JSON.parse(await res.text());
+        } catch (e) {
+          try { data = await jsonp(url, token ? { action: 'assets', token: token } : { action: 'assets' }, 15000); } catch (e2) { data = null; }
+        }
+        noteKeyReply(data);
+        // An older script (before version 6) answers without assets: keep what the phone has.
+        if (data && data.status === 'ok' && Array.isArray(data.assets) && data.assets.length) {
+          const assets = data.assets.filter(function (a) { return a && a.id; }).map(function (a) {
+            return { id: String(a.id), name: String(a.name || a.id), group: String(a.group || 'Other'), meter: SVC.normMeter(a.meter),
+              rego: String(a.rego || ''), status: String(a.status || ''), selectable: String(a.selectable || ''),
+              usesFuel: String(a.usesFuel || ''), trackService: String(a.trackService || '') };
+          });
+          const save = { url: url, assets: assets, schedule: Array.isArray(data.schedule) ? data.schedule : [], settings: data.settings || {}, fetchedAt: Date.now() };
+          try { localStorage.setItem(ASSETS_KEY, JSON.stringify(save)); } catch (e) {}
+          fillFuelVehicles();
+          fillServiceAssets();
+        }
+      } finally {
+        assetsRefreshing = false;
+      }
     }
 
     function fuelSourceChanged() {
@@ -3521,6 +3829,14 @@
         clearFuelSignature();
         fuelVehicleChanged();
         fuelSourceChanged();
+        let warnings = [];
+        try { warnings = JSON.parse(form && form.dataset.serviceWarnings || '[]'); } catch (e) {}
+        if (form) delete form.dataset.serviceWarnings;
+        showServiceWarnings('fuelServiceWarn', warnings);
+      }
+      if (type === 'service') {
+        document.getElementById('serviceDueBox').style.display = 'none';
+        serviceAssetChanged();
       }
       if (type === 'spray') {
         clearChecks('sprayBlocks');
@@ -3641,6 +3957,8 @@
 
     // ---- Start-up ----
     fillPeople();
+    fillFuelVehicles();
+    fillServiceAssets();
     setDefaultDates(document);
     renderBlockPicker('sprayBlocks');
     renderBlockPicker('irrigationBlocks');
@@ -3662,11 +3980,13 @@
         fillSyncSettingsFields();
         refreshUsers();
         refreshEmployees();
+        refreshAssets();
         if (getSyncUrl()) syncPending({ force: true });
       } else {
         syncPending();
         refreshUsers();
         refreshEmployees();
+        refreshAssets();
       }
     });
 

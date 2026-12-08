@@ -375,7 +375,8 @@ async function main() {
 
     // ---- Service worker lists the new shell files and serves setup-qr.html on navigate ----
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-    check('service worker cache bumped to kinagin-v15', /const CACHE = 'kinagin-v15'/.test(sw));
+    const cacheNo = Number((/const CACHE = 'kinagin-v(\d+)'/.exec(sw) || [])[1] || 0);
+    check('service worker cache bumped (kinagin-v15 or later)', cacheNo >= 15, cacheNo);
     check('service worker precaches setup-qr.html', /setup-qr\.html/.test(sw));
     check('service worker precaches qr-scan.js', /qr-scan\.js/.test(sw));
     check('service worker precaches jsQR', /vendor\/jsQR\.js/.test(sw));

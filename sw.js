@@ -2,13 +2,14 @@
 // The app shell is precached and served cache-first so the app opens instantly
 // with no signal, then refreshes in the background.
 // Bump CACHE whenever any file below changes.
-const CACHE = 'kinagin-v16';
+const CACHE = 'kinagin-v17';
 const SHELL = [
   './',
   './index.html',
   './report.html',
   './setup-qr.html',
   './qr-scan.js',
+  './service-due.js',
   './vendor/jsQR.js',
   './vendor/qrcode-generator.js',
   './manifest.json',

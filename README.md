@@ -10,7 +10,8 @@ Field records:
 - Fertiliser Applications (fertigation, spreading, foliar, compost – saved to the Fertigation tab)
 - Harvesting Records (lot ID, crew, bin checks, withholding period check, earliest harvest date, packing date and release for sale)
 - Compost Treatment (S12 treatment record: batch start, monitoring readings, verification)
-- Diesel & Petrol
+- Diesel & Petrol (vehicle list from the asset register; km or hours required; service due warnings)
+- Machinery Service (open to everyone, Done by required; updates the Service Schedule)
 
 Packing shed:
 - Packing Record (P27: packaging, batch ID, customer and dispatch)
@@ -41,6 +42,38 @@ The Apps Script creates the tab if it is missing (or run `ensureEmployeesSheet` 
 - The employee list needs the sync key, the same as the Users tab.
 
 The PIN name picker still comes from the **Users** tab, not this list.
+
+## Servicing: assets, service schedule and due warnings
+Three tabs in the Sheet drive this. The Apps Script creates any that are missing (or run **Kinagin → Set up servicing tabs**, which appears in the Sheet menu after a reload, or `setupServicingTabs` from the editor).
+
+**Assets** – the master list, taken from the asset register (`Seth_Asset_Register`). One heading row, then one row per asset. Columns are found by their heading, so the order can change and extra columns are ignored. That keeps it simple for a daily job that overwrites the whole tab.
+
+| Column | Meaning |
+|---|---|
+| Asset ID | The register's **No** (v3, T5, EX1, I39 …). Stored with every fuel and service record. |
+| Name, Type, Group | Name shown on the phone; Group = heading in the dropdown (Utes & cars, Tractors, Heavy machinery, Irrigation pumps …) |
+| Make, Model / Description, Year, Rego, Serial / VIN, Fuel Type, Location, Register Sheet, Notes | Copied from the register for reference |
+| Register Status | Active, Under Repair, Scrap Yard, Stolen, Not Active (blank = active, e.g. irrigation pumps) |
+| Selectable | Y/N. **Blank = worked out from Register Status: Active and Under Repair can be picked; Scrap Yard, Stolen and Not Active are hidden.** |
+| Uses Fuel | Y = shown on the Diesel & Petrol list |
+| Meter | `km`, `hours` or `none`. km/hours becomes **required** on the fuel and service forms. |
+| Track Service | Y = should have rows in the Service Schedule (a refuel adds a "General service" row if it has none) |
+
+**Service Schedule** – one row per asset and service type (e.g. "General service", "Engine oil & filter", "500 h service").
+- `Interval Days`, `Interval km`, `Interval Hours`: fill in any combination. **Whichever comes first** sets the status. Blank intervals = "No interval" (not tracked yet).
+- `Last Service Date / km / Hours`: set by hand, and reset automatically by a Machinery Service record for that row (an older service never replaces a newer one).
+- `Current km / Current Hours`: edit by hand any time; also updated from the latest refuel or service reading (a lower reading is never written over a higher one). `Reading Date` and `Reading Source` say where it came from.
+- `Next Due Date / km / Hours`, `Days / km / Hours Left`, `Status` (OK, Due soon, Overdue, Needs reading, No interval) and `Due Reason` are **worked out by the script** – after each fuel or service record, whenever the tab is edited by hand, and from **Kinagin → Recalculate service schedule**. Don't type in those columns.
+- `Notes`: free text (the import puts conflicts from the old maintenance record here).
+
+**Service Settings** – the "Due soon" window: 14 days, 250 km, 25 hours by default. Change the numbers in the `Value` column.
+
+**On the phone**
+- The app downloads Assets + Service Schedule with `GET <web app url>?action=assets&token=…` (same sync key as the employee list) and keeps them for offline use. Until the first download it uses a small built-in list (the vehicles from the old fuel list, with their asset IDs and meters).
+- **Diesel & Petrol:** the vehicle list is built from Assets (Selectable + Uses Fuel), grouped by Group, plus Chipper Yellow, Chipper Grinder, Whipper Snippers/ Chainsaws and Other. The two MF5711SL tractors (T8/T9) are told apart by rego. Picking an asset makes its km or hours required and shows the last known reading. On save, a reading lower than the last known one asks "Save anyway?", and any service due or overdue for that machine is shown in a warning box, e.g. "2018 TOYOTA HILUX (v3): Engine oil & filter due in 120 km". The record stores the asset ID, the display name, the warning text and whether the reading was lower (new columns at the end of the Diesel & Petrol tab). Records from older phones that only have a vehicle name are matched to an asset where the name is clear.
+- **Machinery Service:** pick the machine, the service type (its schedule rows, or Other), date, km/hours (required by meter), work done, parts, done by (required), cost, notes and an optional photo. Saved to the **Service Records** tab; it resets the Last Service of that schedule row (a new service type adds a row). Open to everyone, no PIN, like Maintenance & Cleaning.
+- **Report page → Services due:** a printable list of everything Overdue or Due soon (also `report.html?view=services`). Opened offline it uses the copy saved in that browser.
+- No emails are sent.
 
 ## PIN access (Chemical Stock, Chemical Authorisation, Calibration, Corrective Actions, Complaints, Training)
 Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol) and Visitor Sign-in stay open to everyone. The registers marked 🔒 above show a 🔒 and need an authorised person's name and PIN to open and to submit.
@@ -89,6 +122,12 @@ The Web App URL is public (it is in `config.json`), so the Sheet only accepts re
 3. Use it like a normal app. It works offline after the first load; records wait on the phone and are sent when there is signal.
 
 ## Changelog
+
+### Servicing (form version `FSQ5-2026.12c`, cache `kinagin-v17`, Apps Script version 6)
+- Assets, Service Schedule and Service Settings tabs; `?action=assets` / `?action=schedule`; new Machinery Service form (Service Records tab); fuel list from the asset register with required km/hours, low-reading check and service due warnings; Services due on the report page. See "Servicing" above.
+- **Redeploy the Apps Script:** open the Sheet → Extensions → Apps Script, replace all the code with the new `GoogleAppsScript.js`, Save, then **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy** (same URL, no `config.json` change). Reload the Sheet: the **Kinagin** menu appears; run **Set up servicing tabs** once (approve the permission prompt). `?ping=1` should now say `"version":6` and `"servicing":true`.
+- **Fill the tabs:** open the **Assets** tab → File → Import → Upload `Assets_import.csv` → Import location **Replace current sheet** → Import data. Do the same with `Service_Schedule_import.csv` on the **Service Schedule** tab. Then fill in the intervals and run **Kinagin → Recalculate service schedule**.
+- Phones: open the app with signal, close it fully and reopen so `kinagin-v17` loads. Until the script is redeployed the app keeps working with the built-in vehicle list and simply shows no due warnings.
 
 ### Phone setup QR (cache `kinagin-v15`)
 - A printed setup QR puts the farm sync key on a phone without typing it. The key is carried in a `#setup?key=...` hash so it never reaches a server, then is stripped from the address bar straight away.

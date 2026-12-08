@@ -122,6 +122,9 @@
     .status.pending, .status.sent, .status.waiting { background: var(--warn-bg); color: var(--warn-ink); }
     .status.failed, .status.rejected { background: var(--err-bg); color: var(--err-ink); }
     .status.local { background: #eee; color: #333; }
+    .status.svc-overdue { background: var(--err-bg); color: var(--err-ink); }
+    .status.svc-soon { background: var(--warn-bg); color: var(--warn-ink); }
+    .services-due h3 { margin: 14px 0 4px; }
     .thumb { height: 72px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid #eee; }
     .thumb.signature { height: 48px; max-width: 140px; }
     .photo-omitted { color: var(--muted); font-size: 12px; font-style: italic; }
@@ -382,6 +385,7 @@
         <button type="button" id="loadBtn">Load records</button>
         <button type="button" class="secondary" id="printBtn">Print report</button>
         <button type="button" class="ghost" id="csvBtn">Export CSV</button>
+        <button type="button" class="secondary" id="servicesDueBtn">Services due</button>
       </div>
     </div>
 
@@ -395,11 +399,12 @@
     </div>
   </div>
 
+  <script src="service-due.js"></script>
   <script>
   (function (global) {
     var BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
     var STORE_KEY = 'kinaginRecords';
-    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'compost', 'packing', 'process', 'chemical', 'chemauth', 'calibration', 'maintenance', 'bait', 'pestsighting', 'car', 'complaint', 'training', 'visitor'];
+    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'compost', 'packing', 'process', 'chemical', 'chemauth', 'calibration', 'maintenance', 'service', 'bait', 'pestsighting', 'car', 'complaint', 'training', 'visitor'];
     var TITLES = {
       spray: 'Spray Records',
       insect: 'Insect Reports',
@@ -410,6 +415,7 @@
       chemical: 'Chemical Stock',
       calibration: 'Calibration',
       maintenance: 'Maintenance & Cleaning',
+      service: 'Machinery Service',
       car: 'Corrective Actions',
       training: 'Training Register',
       visitor: 'Visitor Sign-in',
@@ -425,7 +431,7 @@
       spray: 'Spray Records', insect: 'Insect Reports', irrigation: 'Irrigation',
       fertigation: 'Fertigation', harvest: 'Harvesting', fuel: 'Diesel & Petrol',
       chemical: 'Chemical Stock', calibration: 'Calibration',
-      maintenance: 'Maintenance & Cleaning', car: 'Corrective Actions',
+      maintenance: 'Maintenance & Cleaning', service: 'Service Records', car: 'Corrective Actions',
       training: 'Training Register', visitor: 'Visitor Log',
       chemauth: 'Chemical Authorisation', bait: 'Bait Stations', pestsighting: 'Pest Sightings',
       complaint: 'Complaints', packing: 'Packing Record', process: 'Process Monitoring', compost: 'Compost Treatment'
@@ -530,12 +536,14 @@
         col('Date', ['Date', 'date']),
         col('Fuel type', ['Fuel Type', 'fuelType']),
         col('Vehicle', ['Vehicle', 'Equipment', 'equipment']),
+        col('Asset ID', ['Asset ID', 'assetId']),
         col('Filled from', ['Filled From', 'fillSource']),
         col('Litres', ['Litres', 'litres'], true),
         col('Opening', ['Opening Total', 'openingTotal'], true),
         col('Closing', ['Closing Total', 'closingTotal'], true),
         col('Meter gap (L)', ['Meter Gap (L)', 'meterGap'], true),
         col('Hours / odo', ['Hours/Odo', 'hours']),
+        col('Service warning', ['Service Warning', 'serviceWarning']),
         col('Filled by', ['Filled By', 'operator']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Notes', ['Notes', 'notes']),
@@ -591,6 +599,21 @@
         col('Completed by', ['Completed By', 'completedBy']),
         col('Authorised by', ['Authorised By', 'authName']),
         col('Notes', ['Notes', 'notes'])
+      ],
+      service: [
+        col('Date', ['Date', 'date']),
+        col('Asset', ['Asset', 'assetName']),
+        col('Asset ID', ['Asset ID', 'assetId']),
+        col('Service type', ['Service Type', 'serviceType']),
+        col('Odometer (km)', ['Odometer (km)', 'odometer'], true),
+        col('Engine hours', ['Engine Hours', 'engineHours'], true),
+        col('Work done', ['Work Done', 'workDone']),
+        col('Parts used', ['Parts Used', 'parts']),
+        col('Done by', ['Done By', 'doneBy']),
+        col('Cost ($)', ['Cost ($)', 'cost'], true),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes']),
+        col('Photo', ['Photo', 'photo'])
       ],
       car: [
         col('Date raised', ['Date Raised', 'Date', 'date']),
@@ -1100,6 +1123,11 @@
         map['Signature'] = g('signature'); map['Filled From'] = g('fillSource');
         map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours');
         map['Meter Gap (L)'] = g('meterGap');
+        map['Asset ID'] = g('assetId'); map['Service Warning'] = g('serviceWarning');
+      } else if (type === 'service') {
+        map['Asset ID'] = g('assetId'); map['Asset'] = g('assetName'); map['Service Type'] = g('serviceType');
+        map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours'); map['Work Done'] = g('workDone');
+        map['Parts Used'] = g('parts'); map['Done By'] = g('doneBy'); map['Cost ($)'] = g('cost'); map['Photo'] = g('photo');
       } else if (type === 'chemical') {
         map['Movement'] = g('movement'); map['Product'] = g('product'); map['APVMA No.'] = g('apvma');
         map['Batch'] = g('batch'); map['Expiry'] = g('expiry'); map['Quantity'] = g('quantity');
@@ -1652,6 +1680,7 @@
     }
 
     function render() {
+      state.view = 'records';
       var area = document.getElementById('reportArea');
       var banner = document.getElementById('sourceBanner');
       if (!state.loaded) return;
@@ -1806,6 +1835,113 @@
       });
     }
 
+
+    // ---- Services due (Dec 2026): Overdue and Due soon from the Service Schedule tab ----
+    var SVC = global.KinaginService;
+    var ASSETS_KEY = 'kinaginAssets';
+
+    function cachedAssets() {
+      try { return JSON.parse(localStorage.getItem(ASSETS_KEY) || 'null'); } catch (e) { return null; }
+    }
+
+    function assetsUrl(base) {
+      var join = base.indexOf('?') === -1 ? '?' : '&';
+      var token = getSyncToken();
+      return base + join + 'action=assets' + (token ? '&token=' + encodeURIComponent(token) : '');
+    }
+
+    function readingText(row) {
+      var parts = [];
+      if (SVC.num(row.currentKm) !== null) parts.push(SVC.fmt(SVC.num(row.currentKm)) + ' km');
+      if (SVC.num(row.currentHours) !== null) parts.push(SVC.fmt(SVC.num(row.currentHours)) + ' h');
+      return parts.join(' / ');
+    }
+
+    function lastServiceText(row) {
+      var parts = [];
+      if (row.lastDate) parts.push(SVC.niceDate(SVC.ymd(row.lastDate)));
+      if (SVC.num(row.lastKm) !== null) parts.push(SVC.fmt(SVC.num(row.lastKm)) + ' km');
+      if (SVC.num(row.lastHours) !== null) parts.push(SVC.fmt(SVC.num(row.lastHours)) + ' h');
+      return parts.join(', ');
+    }
+
+    function nextDueText(result) {
+      var parts = [];
+      if (result.nextDate) parts.push(SVC.niceDate(result.nextDate));
+      if (result.nextKm !== null) parts.push(SVC.fmt(result.nextKm) + ' km');
+      if (result.nextHours !== null) parts.push(SVC.fmt(result.nextHours) + ' h');
+      return parts.join(' or ');
+    }
+
+    function servicesDueHtml(data, sourceText) {
+      var today = localDateString();
+      var rows = SVC.overlayRecords(data.schedule || [], loadLocalRecords());
+      var settings = SVC.settings(data.settings);
+      var due = SVC.dueList(rows, settings, today);
+      var counts = { Overdue: 0, 'Due soon': 0 };
+      due.forEach(function (x) { counts[x.result.status]++; });
+      var noInterval = rows.filter(function (r) { return SVC.compute(r, settings, today).status === 'No interval'; }).length;
+      var html = '<div class="report-head">';
+      html += '<p class="business">' + esc(BUSINESS_NAME) + '</p>';
+      html += '<h2>Services due</h2>';
+      html += '<p class="filter-summary">Overdue and due soon (within ' + settings.soonDays + ' days, ' + settings.soonKm + ' km or ' + settings.soonHours + ' hours). Source: ' + esc(sourceText) + '</p>';
+      html += '<p class="printed-on">Date printed: ' + esc(niceDateTime(new Date())) + '</p>';
+      html += '<p class="report-counts">' + counts.Overdue + ' overdue · ' + counts['Due soon'] + ' due soon · ' + rows.length + ' schedule rows</p>';
+      html += '</div>';
+      if (!due.length) {
+        html += '<p>Nothing is overdue or due soon.</p>';
+      } else {
+        html += '<section class="form-section services-due"><div class="table-wrap"><table><thead><tr>' +
+          '<th class="nowrap">Status</th><th>Vehicle / machine</th><th>ID</th><th>Service</th><th>What is due</th>' +
+          '<th>Last service</th><th>Latest reading</th><th>Next due</th><th>Notes</th><th>Done (sign / date)</th></tr></thead><tbody>';
+        due.forEach(function (x) {
+          var r = x.row, res = x.result;
+          html += '<tr><td class="nowrap"><span class="status ' + (res.status === 'Overdue' ? 'svc-overdue' : 'svc-soon') + '">' + esc(res.status) + '</span></td>' +
+            '<td>' + esc(r.assetName || '') + '</td><td class="nowrap">' + esc(r.assetId) + '</td><td>' + esc(r.serviceType || '') + '</td>' +
+            '<td>' + esc(res.reason) + '</td><td>' + esc(lastServiceText(r)) + '</td><td class="nowrap">' + esc(readingText(r)) + '</td>' +
+            '<td>' + esc(nextDueText(res)) + '</td><td>' + esc(r.notes || '') + '</td><td style="min-width:70px"></td></tr>';
+        });
+        html += '</tbody></table></div></section>';
+      }
+      if (noInterval) html += '<p class="note no-print">' + noInterval + ' schedule row' + (noInterval === 1 ? ' has' : 's have') + ' no interval yet. Fill in Interval Days / km / Hours in the Service Schedule tab to track them.</p>';
+      return html;
+    }
+
+    function showServicesDue(data, sourceText, kind) {
+      state.view = 'services';
+      var banner = document.getElementById('sourceBanner');
+      banner.className = 'source-banner show no-print ' + (kind || 'sheet');
+      banner.textContent = 'Showing services due from: ' + sourceText;
+      setPrintOrientation(true);
+      document.getElementById('reportArea').innerHTML = servicesDueHtml(data, sourceText);
+    }
+
+    function loadServicesDue() {
+      saveUrl();
+      var url = getSyncUrl();
+      var cached = cachedAssets();
+      function fallback(message) {
+        if (cached && Array.isArray(cached.schedule)) {
+          showServicesDue(cached, 'the copy saved on this phone' + (cached.fetchedAt ? ' (' + niceDateTime(new Date(cached.fetchedAt)) + ')' : '') + '. ' + message, 'local');
+        } else {
+          state.view = 'services';
+          document.getElementById('reportArea').innerHTML = '<p class="error">' + esc(message) + '</p>';
+        }
+      }
+      if (!url) { fallback('No Web App URL is set.'); return Promise.resolve(); }
+      setLoading('Loading the service schedule from the Google Sheet…');
+      return jsonp(assetsUrl(url), 20000).then(function (data) {
+        if (data && data.status === 'ok' && Array.isArray(data.schedule)) {
+          try { localStorage.setItem(ASSETS_KEY, JSON.stringify({ url: url, assets: data.assets || [], schedule: data.schedule, settings: data.settings || {}, fetchedAt: Date.now() })); } catch (e) {}
+          showServicesDue(data, 'Google Sheet (Service Schedule tab)', 'sheet');
+        } else if (data && (data.code === 'key' || data.code === 'nokey')) {
+          fallback(data.message + ' Enter the farm sync key above and try again.');
+        } else {
+          fallback('The Google Sheet did not send a service schedule. Redeploy the Apps Script (version 6 or later).');
+        }
+      }).catch(function () { fallback('No reply from the Google Sheet.'); });
+    }
+
     function exportCsv() {
       if (!state.loaded) {
         alert('Load records first.');
@@ -1866,8 +2002,10 @@
       setPreset('month', true);
       document.getElementById('saveUrlBtn').addEventListener('click', function () { saveUrl(); });
       document.getElementById('useFarmDefaultBtn').addEventListener('click', function () { useFarmDefault(); });
-      document.getElementById('loadBtn').addEventListener('click', function () { loadRecords(); });
+      document.getElementById('loadBtn').addEventListener('click', function () { state.view = 'records'; loadRecords(); });
+      document.getElementById('servicesDueBtn').addEventListener('click', function () { loadServicesDue(); });
       document.getElementById('printBtn').addEventListener('click', function () {
+        if (state.view === 'services') { window.print(); return; }
         if (!state.loaded) {
           loadRecords().then(function () { window.print(); });
           return;
@@ -1940,6 +2078,8 @@
       fullImageSrc: fullImageSrc,
       rowHasPhoto: rowHasPhoto,
       insectReportHtml: insectReportHtml,
+      servicesDueHtml: servicesDueHtml,
+      loadServicesDue: loadServicesDue,
       getState: function () { return state; },
       setState: function (next) { Object.keys(next || {}).forEach(function (k) { state[k] = next[k]; }); },
       render: function () { if (typeof document !== 'undefined') render(); },
@@ -1955,6 +2095,10 @@
       window.kinaginFarmConfigReady = loadAndApplyFarmConfig();
       window.saveUrl = saveUrl;
       window.useFarmDefault = useFarmDefault;
+      // report.html?view=services opens straight on Services due
+      if (/[?&]view=services\b/.test(location.search)) {
+        window.kinaginFarmConfigReady.then(function () { loadServicesDue(); });
+      }
     }
   })(typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));
   </script>
