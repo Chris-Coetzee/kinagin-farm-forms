@@ -450,6 +450,8 @@
         col('Crop', ['Crop', 'crop']),
         col('Spray type', ['Spray Type', 'sprayType']),
         col('Products', ['Products', 'Product', 'product']),
+        col('Active ingredient', ['Active Ingredients', 'activeIngredient']),
+        col('Group', ['Chemical Groups', 'chemGroup']),
         col('Batches', ['Batches', 'Batch', 'batch']),
         col('Rates', ['Rates', 'Rate', 'rate']),
         col('WHP (days)', ['Withholding Periods', 'whp']),
@@ -1085,7 +1087,7 @@
       if (type === 'spray') {
         map['Start Time'] = g('startTime'); map['Finish Time'] = g('finishTime');
         map['Block'] = g('block'); map['Crop'] = g('crop'); map['Spray Type'] = g('sprayType');
-        map['Products'] = g('product'); map['Batches'] = g('batch'); map['Rates'] = g('rate');
+        map['Products'] = g('product'); map['Active Ingredients'] = g('activeIngredient'); map['Chemical Groups'] = g('chemGroup'); map['Batches'] = g('batch'); map['Rates'] = g('rate');
         map['Withholding Periods'] = g('whp'); map['Target Pests'] = g('target');
         map['Sprayer'] = g('equipment'); map['Wind Speed'] = g('windSpeed');
         map['Wind Direction'] = g('windDirection'); map['Wind'] = g('wind');

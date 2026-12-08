@@ -57,11 +57,18 @@
  *  - Kinagin menu: Set up servicing tabs / Recalculate service schedule. Editing the schedule
  *    by hand recalculates it (simple onEdit trigger).
  *
+ * Version 7 adds the spray product list ("Chemicals" tab) so a spray record can be filled in by picking a product:
+ *  - a 'Chemicals' tab is created and seeded with the farm's chemical table when it is missing or empty.
+ *    One row per product; edit or add rows in the Sheet, set Active to 'no' to hide one.
+ *  - GET ?action=chemicals returns the active products. Same sync key as ?action=employees.
+ *    ?ping=1 reports chemicals:true.
+ *  - spray records gain 'Active Ingredients' and 'Chemical Groups' columns (added at the end of the tab).
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 6;
+var SCRIPT_VERSION = 7;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -239,6 +246,91 @@ var LEGACY_FUEL_NAMES = {
 var V6_FIELDS = {
   fuel: [['Asset ID', 'assetId'], ['Reading Lower Than Last', 'readingLower'], ['Service Warning', 'serviceWarning']]
 };
+// Version 7: the active ingredient and chemical group of each spray product (joined with '; ' like Products)
+var V7_FIELDS = {
+  spray: [['Active Ingredients', 'activeIngredient'], ['Chemical Groups', 'chemGroup']]
+};
+
+// ---- Version 7: spray product list (Chemicals tab) ----
+// One row per product. Rate and WHP cells left blank mean "check the label": the phone then asks the
+// worker to type that value. WHP Days applies to both crops; the Avocado / Macadamia columns override it.
+var CHEMICALS_SHEET = 'Chemicals';
+var CHEMICALS_HEADERS = ['Product', 'Active Ingredient', 'Group', 'Spray Type', 'Main Targets', 'Rate Min', 'Rate Max',
+  'Rate Unit', 'Rate Note', 'WHP Days (all crops)', 'WHP Avocado (days)', 'WHP Macadamia (days)', 'WHP Note', 'Active'];
+var CHEMICAL_KEYS = {
+  'Product': 'product', 'Active Ingredient': 'active', 'Group': 'group', 'Spray Type': 'type', 'Main Targets': 'targets',
+  'Rate Min': 'rateMin', 'Rate Max': 'rateMax', 'Rate Unit': 'rateUnit', 'Rate Note': 'rateNote',
+  'WHP Days (all crops)': 'whpAll', 'WHP Avocado (days)': 'whpAvo', 'WHP Macadamia (days)': 'whpMac', 'WHP Note': 'whpNote',
+  'Active': 'activeFlag'
+};
+// From the owner's chemical table (Dec 2026). Keep in step with FALLBACK_CHEMICALS in index.html
+// (tests/chemicals.test.js checks they match).
+var SEED_CHEMICALS = [
+  {"product": "Nordox / Copper hydroxide", "active": "Copper (cuprous oxide / hydroxide)", "group": "M1", "type": "Fungicide", "targets": ["Anthracnose", "Husk spot"], "rateMin": 105, "rateMax": 130, "rateUnit": "g/100 L", "rateNote": "", "whpAll": 1, "whpAvo": null, "whpMac": null, "whpNote": ""},
+  {"product": "Agri-fos 600 / Phosic", "active": "Phosphorous acid", "group": "P07", "type": "Fungicide", "targets": ["Phytophthora"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": 0, "whpAvo": null, "whpMac": null, "whpNote": "Nil (usually)"},
+  {"product": "Tipster", "active": "Acetamiprid", "group": "4A", "type": "Insecticide", "targets": ["Spotting bugs", "Thrips", "Scales"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+  {"product": "Transform WG", "active": "Sulfoxaflor", "group": "4C", "type": "Insecticide", "targets": ["Spotting bugs", "Thrips"], "rateMin": 20, "rateMax": 40, "rateUnit": "g/100 L", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+  {"product": "Trivor", "active": "Acetamiprid + pyriproxyfen", "group": "4A + 7C", "type": "Insecticide", "targets": ["Spotting bugs", "Scales"], "rateMin": 20, "rateMax": 40, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": null, "whpAvo": 28, "whpMac": 14, "whpNote": ""},
+  {"product": "Cyborg Plus", "active": "Beta-cyfluthrin + PBO", "group": "3A", "type": "Insecticide", "targets": ["Spotting bugs", "Nut borer"], "rateMin": 6.25, "rateMax": 12.5, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": 7, "whpAvo": null, "whpMac": null, "whpNote": ""},
+  {"product": "Bulldock 25 EC", "active": "Beta-cyfluthrin", "group": "3A", "type": "Insecticide", "targets": ["Spotting bugs", "Nut borer"], "rateMin": 25, "rateMax": 50, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": 7, "whpAvo": null, "whpMac": null, "whpNote": ""},
+  {"product": "Caribou", "active": "Methoxyfenozide", "group": "18", "type": "Insecticide", "targets": ["Nut borer", "Caterpillars", "Leafroller"], "rateMin": 25, "rateMax": 40, "rateUnit": "mL/100 L", "rateNote": "", "whpAll": null, "whpAvo": 14, "whpMac": 28, "whpNote": ""},
+  {"product": "Vayego / Vertento", "active": "Tetraniliprole / Plinazolin", "group": "28 / 30", "type": "Insecticide", "targets": ["Seed weevil", "Spotting bugs"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+  {"product": "Acephate", "active": "Acephate", "group": "1B", "type": "Insecticide", "targets": ["Spotting bugs", "Thrips", "Caterpillars"], "rateMin": null, "rateMax": null, "rateUnit": "", "rateNote": "", "whpAll": null, "whpAvo": null, "whpMac": null, "whpNote": ""},
+  {"product": "Glyphosate (450 g/L)", "active": "Glyphosate", "group": "9", "type": "Herbicide", "targets": ["Under-tree weeds"], "rateMin": 1.6, "rateMax": 2.4, "rateUnit": "L/ha", "rateNote": "(annuals)", "whpAll": 0, "whpAvo": null, "whpMac": null, "whpNote": "Nil (directed spray)"},
+  {"product": "Glufosinate (Basta / Gamma)", "active": "Glufosinate-ammonium", "group": "10", "type": "Herbicide", "targets": ["Under-tree weeds"], "rateMin": 1, "rateMax": 5, "rateUnit": "L/ha", "rateNote": "", "whpAll": 0, "whpAvo": null, "whpMac": null, "whpNote": "Nil (usually)"}
+];
+
+function ensureChemicalsSheet(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureHeadedSheet(ss, CHEMICALS_SHEET, CHEMICALS_HEADERS);
+  if (sheet.getLastRow() < 2) {
+    try { sheet.getRange('C:C').setNumberFormat('@'); } catch (err) {}
+    SEED_CHEMICALS.forEach(function (c) {
+      sheet.appendRow([c.product, c.active, c.group, c.type, c.targets.join(', '),
+        c.rateMin === null ? '' : c.rateMin, c.rateMax === null ? '' : c.rateMax, c.rateUnit, c.rateNote,
+        c.whpAll === null ? '' : c.whpAll, c.whpAvo === null ? '' : c.whpAvo, c.whpMac === null ? '' : c.whpMac, c.whpNote, 'yes']);
+    });
+  }
+  return sheet;
+}
+
+function chemNumber(v) {
+  var s = String(v === null || v === undefined ? '' : v).trim().replace(',', '.');
+  if (s === '' || isNaN(Number(s))) return null;
+  return Number(s);
+}
+
+function chemSprayType(v) {
+  var s = String(v || '').trim().toLowerCase();
+  if (s.indexOf('insect') === 0) return 'Insecticide';
+  if (s.indexOf('fung') === 0) return 'Fungicide';
+  if (s.indexOf('herb') === 0) return 'Herbicide';
+  return s ? 'Other' : '';
+}
+
+/** Active products for the phones. Blank Active counts as active; no / n / false / 0 / inactive hides a row. */
+function readChemicals(ss) {
+  var table = readTable(ensureChemicalsSheet(ss), CHEMICAL_KEYS);
+  var seen = {};
+  var out = [];
+  table.rows.forEach(function (r) {
+    var name = String(r.product || '').trim();
+    if (!name || seen[name.toLowerCase()]) return;
+    var flag = String(r.activeFlag === undefined ? '' : r.activeFlag).trim().toLowerCase();
+    if (['no', 'n', 'false', '0', 'inactive'].indexOf(flag) !== -1) return;
+    seen[name.toLowerCase()] = true;
+    out.push({
+      product: name, active: String(r.active || '').trim(), group: String(r.group === undefined ? '' : r.group).trim(),
+      type: chemSprayType(r.type),
+      targets: String(r.targets || '').split(/[,;]/).map(function (t) { return t.trim(); }).filter(String),
+      rateMin: chemNumber(r.rateMin), rateMax: chemNumber(r.rateMax), rateUnit: String(r.rateUnit || '').trim(),
+      rateNote: String(r.rateNote || '').trim(),
+      whpAll: chemNumber(r.whpAll), whpAvo: chemNumber(r.whpAvo), whpMac: chemNumber(r.whpMac),
+      whpNote: String(r.whpNote || '').trim()
+    });
+  });
+  return out;
+}
 
 /** Creates a tab with its headings when it is missing; adds missing headings at the end. Never reorders. */
 function ensureHeadedSheet(ss, name, headers) {
@@ -489,6 +581,7 @@ function onOpen() {
     SpreadsheetApp.getUi().createMenu('Kinagin')
       .addItem('Set up servicing tabs', 'setupServicingTabs')
       .addItem('Recalculate service schedule', 'recalcServiceSchedule')
+      .addItem('Set up Chemicals tab', 'ensureChemicalsSheet')
       .addToUi();
   } catch (err) {}
 }
@@ -981,6 +1074,7 @@ function getHeadersForType(type) {
   }
   (V5_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   (V6_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
+  (V7_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   if (V5_NEW_TYPES.indexOf(type) !== -1 && base.indexOf('Notes') === -1) base.push('Notes');
   var tail = COMMON_TAIL.filter(function (h) { return base.indexOf(h) === -1; });
   return base.concat(tail, lockedType(type) ? ['Authorised By'] : []);
@@ -1116,6 +1210,7 @@ function buildValueMap(data, type) {
   }
   (V5_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   (V6_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
+  (V7_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   return map;
 }
 
@@ -1161,9 +1256,16 @@ function doGet(e) {
         result = { status: 'ok', version: SCRIPT_VERSION, today: todayYmd(), assets: readAssets(assetSs),
           schedule: readSchedule(assetSs), settings: readServiceSettings(assetSs) };
       }
+    } else if (params.action === 'chemicals') {
+      var badChemKey = keyProblem(params.token);
+      if (badChemKey) {
+        result = badChemKey;
+      } else {
+        result = { status: 'ok', version: SCRIPT_VERSION, chemicals: readChemicals(SpreadsheetApp.getActiveSpreadsheet()) };
+      }
     } else if (params.ping) {
       // Open on purpose (no data): lets a phone check the address and the script version.
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true };
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (keyProblem(params.token)) {
