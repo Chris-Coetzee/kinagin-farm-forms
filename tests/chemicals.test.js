@@ -59,20 +59,25 @@ check('script version 7', t.sandbox.SCRIPT_VERSION === 7);
 check('ping reports chemicals:true', t.get({ ping: '1' }).chemicals === true);
 check('chemicals need the sync key', t.get({ action: 'chemicals' }).status === 'error');
 let r = t.get({ action: 'chemicals', token: 'secret-1' });
-check('chemicals served with the key', r.status === 'ok' && r.chemicals.length === 12, r.status);
-check('Chemicals tab created and seeded', t.sheets['Chemicals'] && t.sheets['Chemicals'].rows.length === 13 && t.sheets['Chemicals'].rows[0][0] === 'Product');
+check('chemicals served with the key', r.status === 'ok' && r.chemicals.length === 15, r.status);
+check('Chemicals tab created and seeded', t.sheets['Chemicals'] && t.sheets['Chemicals'].rows.length === 16 && t.sheets['Chemicals'].rows[0][0] === 'Product');
 check('Group column kept as text', t.sheets['Chemicals'].formats['C:C'] === '@');
 
 // The seeded list = the owner's table
 const byName = {}; r.chemicals.forEach((c) => { byName[c.product] = c; });
-const nordox = byName['Nordox / Copper hydroxide'];
-check('Nordox row', nordox.active === 'Copper (cuprous oxide / hydroxide)' && nordox.group === 'M1' && nordox.type === 'Fungicide' && nordox.rateMin === 105 && nordox.rateMax === 130 && nordox.rateUnit === 'g/100 L' && nordox.whpAll === 1 && nordox.targets.join('|') === 'Anthracnose|Husk spot', nordox);
+const nordox = byName['Nordox'];
+const copper = byName['Copper hydroxide'];
+check('Copper hydroxide row = same group/targets/rate/WHP as Nordox', copper && copper.active === 'Copper hydroxide' && copper.group === 'M1' && copper.rateMin === 105 && copper.rateMax === 130 && copper.rateUnit === 'g/100 L' && copper.whpAll === 1 && copper.targets.join('|') === 'Anthracnose|Husk spot', copper);
+check('Nordox row', nordox.active === 'Cuprous oxide' && nordox.group === 'M1' && nordox.type === 'Fungicide' && nordox.rateMin === 105 && nordox.rateMax === 130 && nordox.rateUnit === 'g/100 L' && nordox.whpAll === 1 && nordox.targets.join('|') === 'Anthracnose|Husk spot', nordox);
 const trivor = byName['Trivor'];
 check('Trivor WHP by crop (Avo 28, Mac 14)', trivor.whpAvo === 28 && trivor.whpMac === 14 && trivor.whpAll === null && trivor.group === '4A + 7C');
 const caribou = byName['Caribou'];
 check('Caribou WHP by crop (Avo 14, Mac 28)', caribou.whpAvo === 14 && caribou.whpMac === 28 && caribou.group === '18' && typeof caribou.group === 'string');
-check('Check-label rows have no rate / WHP', byName['Tipster'].rateMin === null && byName['Tipster'].whpAll === null && byName['Acephate'].rateMin === null && byName['Vayego / Vertento'].whpAll === null);
-check('Agri-fos WHP nil = 0, no rate', byName['Agri-fos 600 / Phosic'].whpAll === 0 && byName['Agri-fos 600 / Phosic'].rateMin === null);
+check('Check-label rows have no rate / WHP', byName['Tipster'].rateMin === null && byName['Tipster'].whpAll === null && byName['Acephate'].rateMin === null && byName['Vayego'].whpAll === null);
+check('Phosic split = same as Agri-fos 600', JSON.stringify(Object.assign({}, byName['Phosic'], { product: 'Agri-fos 600' })) === JSON.stringify(byName['Agri-fos 600']));
+check('Vayego / Vertento split: Tetraniliprole 28 and Plinazolin (isocycloseram) 30', byName['Vayego'].active === 'Tetraniliprole' && byName['Vayego'].group === '28' && byName['Vertento'].active === 'Plinazolin (isocycloseram)' && byName['Vertento'].group === '30' && byName['Vertento'].rateMin === null && byName['Vertento'].whpAll === null && byName['Vertento'].targets.join('|') === 'Seed weevil|Spotting bugs');
+check('only the 3 slash rows were split (Glufosinate (Basta / Gamma) is one active, kept as one product)', ['Nordox','Copper hydroxide','Agri-fos 600','Phosic','Vayego','Vertento'].every((n) => r.chemicals.some((c) => c.product === n)) && !r.chemicals.some((c) => / \/ /.test(c.product) && !/Glufosinate/.test(c.product)));
+check('Agri-fos WHP nil = 0, no rate', byName['Agri-fos 600'].whpAll === 0 && byName['Agri-fos 600'].rateMin === null);
 check('Glyphosate rate note and herbicide type', byName['Glyphosate (450 g/L)'].rateNote === '(annuals)' && byName['Glyphosate (450 g/L)'].type === 'Herbicide' && byName['Glyphosate (450 g/L)'].rateUnit === 'L/ha');
 check('Cyborg decimal rate 6.25-12.5', byName['Cyborg Plus'].rateMin === 6.25 && byName['Cyborg Plus'].rateMax === 12.5);
 
@@ -87,16 +92,16 @@ check('index.html fallback list = Apps Script seed', fallback && JSON.stringify(
 const sheet = t.sheets['Chemicals'];
 const H = sheet.rows[0];
 const idx = (h) => H.indexOf(h);
-sheet.rows[2][idx('Active')] = 'no';
+sheet.rows[3][idx('Active')] = 'no';
 sheet.rows.push(['New Fungicide', 'Mancozeb', 'M3', 'fungicide', 'Husk spot; Anthracnose', 2, '', 'kg/100 L', '', '', 7, '', '', '']);
 r = t.get({ action: 'chemicals', token: 'secret-1' });
-check('Active=no hides a product', !r.chemicals.some((c) => c.product === 'Agri-fos 600 / Phosic') && r.chemicals.length === 12);
+check('Active=no hides a product', !r.chemicals.some((c) => c.product === 'Agri-fos 600 / Phosic') && r.chemicals.length === 15);
 const added = r.chemicals.find((c) => c.product === 'New Fungicide');
 check('new row picked up (type, targets split, single rate)', added && added.type === 'Fungicide' && added.targets.length === 2 && added.rateMin === 2 && added.rateMax === null && added.whpAvo === 7 && added.whpAll === null, added);
 // Column order does not matter
 sheet.rows.forEach((row) => { const x = row[0]; row[0] = row[1]; row[1] = x; });
 r = t.get({ action: 'chemicals', token: 'secret-1' });
-check('columns are found by heading', r.chemicals.length === 12 && r.chemicals[0].product === 'Nordox / Copper hydroxide' && r.chemicals[0].active.indexOf('Copper') === 0);
+check('columns are found by heading', r.chemicals.length === 15 && r.chemicals[0].product === 'Nordox' && r.chemicals[0].active === 'Cuprous oxide');
 
 // Spray records keep the new columns
 const t2 = load();
