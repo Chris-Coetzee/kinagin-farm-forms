@@ -68,7 +68,7 @@ function load() {
 
 // ---- sync key is required ----
 let t = load();
-check('version 7', t.sandbox.SCRIPT_VERSION === 7);
+check('version 8', t.sandbox.SCRIPT_VERSION === 8);
 check('ping is open and says a key is required', t.get({ ping: '1' }).tokenRequired === true && t.get({ ping: '1' }).keyConfigured === false);
 check('no KINAGIN_TOKEN: POST refused with code nokey', t.post({ type: 'visitor', id: 1, token: 'x' }).code === 'nokey');
 check('no KINAGIN_TOKEN: data GET refused', t.get({ type: 'visitor' }).code === 'nokey');
@@ -170,7 +170,7 @@ let r = t.post({ type: 'fuel', id: 100, token: 'secret-1', date: today, equipmen
 check('fuel record ok and schedule updated', r.status === 'ok' && r.service && r.service.updated === 1, r);
 const col = (h) => SH.indexOf(h);
 check('Current km now 199880', ss2.rows[1][col('Current km')] === 199880);
-check('Reading Source says refuel', /Refuel/.test(ss2.rows[1][col('Reading Source')]));
+check('Reading Source says it came from the app form', /App form/.test(ss2.rows[1][col('Reading Source')]));
 check('Status column recalculated to Due soon', ss2.rows[1][col('Status')] === 'Due soon' && ss2.rows[1][col('Due Reason')] === 'due in 120 km', ss2.rows[1]);
 const fuelTab = t.sheets['Diesel & Petrol'];
 check('fuel tab has Asset ID column with v3', fuelTab.rows[1][fuelTab.rows[0].indexOf('Asset ID')] === 'v3');

@@ -64,11 +64,24 @@
  *    ?ping=1 reports chemicals:true.
  *  - spray records gain 'Active Ingredients' and 'Chemical Groups' columns (added at the end of the tab).
  *
+ * Version 8 adds the 'Current Readings' tab (one row per asset in the Assets tab):
+ *  - type a km or hours reading in 'Enter km' / 'Enter Hours' (the date fills in by itself);
+ *  - every Diesel & Petrol (and Machinery Service) record updates that asset's 'Form km / Form Hours',
+ *    with the date and who entered it. A lower reading never replaces a higher one: it is ignored and
+ *    flagged in 'Form Check';
+ *  - 'Current km / Current Hours' = the newest of typed and form readings (the higher one if the form
+ *    reading is newer but lower than what you typed). The Service Schedule and the phones/report use it;
+ *    the Service Schedule's Current columns are filled in from it (type readings on Current Readings).
+ *  - new assets in the Assets tab get a row (on every fuel/service record, when the Sheet is opened,
+ *    when Assets is edited by hand, and from the Kinagin menu).
+ *  - Kinagin menu: 'Set up Current Readings tab' and 'Rebuild readings from fuel records'.
+ *  - ?action=assets also returns 'readings'. ?ping=1 reports readings:true.
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 7;
+var SCRIPT_VERSION = 8;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -369,6 +382,7 @@ function setupServicingTabs() {
   ensureAssetsSheet(ss);
   ensureScheduleSheet(ss);
   ensureServiceSettingsSheet(ss);
+  setupReadingsTab(ss);
   recalcServiceSchedule(ss);
 }
 
@@ -458,11 +472,13 @@ function readSchedule(ss) {
   var settings = readServiceSettings(ss);
   var today = todayYmd();
   var table = readTable(ensureScheduleSheet(ss), SCHEDULE_KEYS);
+  var eff = readingsMap(ss);
   return table.rows.filter(function (r) { return String(r.assetId || '') !== ''; }).map(function (r) {
     var out = {};
     ['assetId', 'assetName', 'serviceType', 'intervalDays', 'intervalKm', 'intervalHours', 'lastDate', 'lastKm', 'lastHours',
       'currentKm', 'currentHours', 'readingDate', 'readingSource', 'notes'].forEach(function (k) { out[k] = r[k] === undefined ? '' : r[k]; });
     out.assetId = String(out.assetId);
+    overlayReading(out, eff[out.assetId.toLowerCase()]);
     out.lastDate = svcYmd(out.lastDate);
     out.readingDate = svcYmd(out.readingDate);
     var c = svcCompute(out, settings, today);
@@ -473,7 +489,10 @@ function readSchedule(ss) {
   });
 }
 
-/** Rewrites the worked-out columns (Next Due ... Due Reason) of the Service Schedule tab. */
+/**
+ * Rewrites the worked-out columns (Next Due ... Due Reason) of the Service Schedule tab, and fills
+ * Current km / Current Hours / Reading Date / Reading Source from the Current Readings tab.
+ */
 function recalcServiceSchedule(ss) {
   ss = ss || SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureScheduleSheet(ss);
@@ -482,8 +501,26 @@ function recalcServiceSchedule(ss) {
   var table = readTable(sheet, SCHEDULE_KEYS);
   var last = sheet.getLastRow();
   if (last < 2) return 0;
+  var eff = readingsMap(ss);
   var calc = {};
-  table.rows.forEach(function (r) { calc[r._row] = scheduleCalcValues(r, settings, today); });
+  var fromReadings = {};
+  table.rows.forEach(function (r) {
+    var e = eff[String(r.assetId || '').toLowerCase()];
+    if (e && overlayReading(r, e)) fromReadings[r._row] = { currentKm: r.currentKm, currentHours: r.currentHours, readingDate: r.readingDate, readingSource: r.readingSource };
+    calc[r._row] = scheduleCalcValues(r, settings, today);
+  });
+  [['Current km', 'currentKm'], ['Current Hours', 'currentHours'], ['Reading Date', 'readingDate'], ['Reading Source', 'readingSource']].forEach(function (pair) {
+    var col = table.headers.indexOf(pair[0]);
+    if (col === -1) return;
+    var existing = sheet.getRange(2, col + 1, last - 1, 1).getValues();
+    var vals = [], changed = false;
+    for (var row = 2; row <= last; row++) {
+      var v = existing[row - 2][0];
+      if (fromReadings[row] && fromReadings[row][pair[1]] !== undefined && fromReadings[row][pair[1]] !== v) { v = fromReadings[row][pair[1]]; changed = true; }
+      vals.push([v]);
+    }
+    if (changed) sheet.getRange(2, col + 1, vals.length, 1).setValues(vals);
+  });
   SCHEDULE_CALC.forEach(function (h) {
     var col = table.headers.indexOf(h);
     if (col === -1) return;
@@ -523,11 +560,13 @@ function updateScheduleFromRecord(ss, type, data) {
   var headers = table.headers;
   var km = svcNum(data.odometer), hours = svcNum(data.engineHours);
   var date = svcYmd(data.date) || todayYmd();
-  var source = (type === 'fuel' ? 'Refuel' : 'Service') + ' (app)';
   var idKey = assetId.toLowerCase();
   var mine = table.rows.filter(function (r) { return String(r.assetId || '').toLowerCase() === idKey; });
   var serviceType = String(data.serviceType || '').trim() || 'General service';
   var assetName = String(data.assetName || data.equipment || '');
+
+  // Version 8: the reading goes to the Current Readings tab; recalcServiceSchedule copies the result across.
+  var readingResult = applyFormReading(ss, assetId, km, hours, date, String(data.operator || data.doneBy || data.completedBy || ''));
 
   var wantRow = type === 'service'
     ? !mine.some(function (r) { return String(r.serviceType || '').trim().toLowerCase() === serviceType.toLowerCase(); })
@@ -547,14 +586,7 @@ function updateScheduleFromRecord(ss, type, data) {
 
   var updated = 0;
   mine.forEach(function (r) {
-    var changed = false;
-    var curKm = svcNum(r.currentKm), curHours = svcNum(r.currentHours);
-    if (km !== null && (curKm === null || km >= curKm)) { setCell(sheet, r._row, headers, 'Current km', km); changed = true; }
-    if (hours !== null && (curHours === null || hours >= curHours)) { setCell(sheet, r._row, headers, 'Current Hours', hours); changed = true; }
-    if (changed) {
-      setCell(sheet, r._row, headers, 'Reading Date', date);
-      setCell(sheet, r._row, headers, 'Reading Source', source);
-    }
+    var changed = !!(readingResult && readingResult.applied);   // the reading itself went to Current Readings
     if (type === 'service' && String(r.serviceType || '').trim().toLowerCase() === serviceType.toLowerCase()) {
       var lastNo = svcDayNo(svcYmd(r.lastDate));
       if (lastNo === null || svcDayNo(date) >= lastNo) {
@@ -567,15 +599,30 @@ function updateScheduleFromRecord(ss, type, data) {
     if (changed) updated++;
   });
   recalcServiceSchedule(ss);
-  return { updated: updated };
+  return { updated: updated, reading: readingResult };
 }
 
-/** Recalculates the schedule when someone edits the Service Schedule or Service Settings tab by hand. */
+/**
+ * Simple trigger. Service Schedule / Service Settings edits recalculate the schedule. A reading typed
+ * on Current Readings gets today's date and is worked out. A Current km / Hours typed on the Service
+ * Schedule is moved to Current Readings. New or changed Assets rows get a Current Readings row.
+ */
 function onEdit(e) {
   try {
-    var sheet = e && e.range ? e.range.getSheet() : null;
+    var range = e && e.range ? e.range : null;
+    var sheet = range ? range.getSheet() : null;
     var name = sheet ? sheet.getName() : '';
-    if (name === SCHEDULE_SHEET || name === SERVICE_SETTINGS_SHEET) recalcServiceSchedule(e.source || SpreadsheetApp.getActiveSpreadsheet());
+    var ss = (e && e.source) || SpreadsheetApp.getActiveSpreadsheet();
+    if (name === READINGS_SHEET) {
+      readingsEdited(ss, sheet, range);
+    } else if (name === SCHEDULE_SHEET) {
+      try { scheduleReadingEdited(ss, sheet, range); } catch (err1) {}
+      recalcServiceSchedule(ss);
+    } else if (name === SERVICE_SETTINGS_SHEET) {
+      recalcServiceSchedule(ss);
+    } else if (name === ASSETS_SHEET) {
+      if (ss.getSheetByName(READINGS_SHEET)) { syncReadingsAssets(ss); recalcReadings(ss); }
+    }
   } catch (err) {}
 }
 
@@ -584,9 +631,474 @@ function onOpen() {
     SpreadsheetApp.getUi().createMenu('Kinagin')
       .addItem('Set up servicing tabs', 'setupServicingTabs')
       .addItem('Recalculate service schedule', 'recalcServiceSchedule')
+      .addItem('Set up Current Readings tab', 'setupReadingsMenu')
+      .addItem('Rebuild readings from fuel records', 'rebuildReadingsMenu')
       .addItem('Set up Chemicals tab', 'ensureChemicalsSheet')
       .addToUi();
   } catch (err) {}
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (ss.getSheetByName(READINGS_SHEET)) syncReadingsAssets(ss);
+  } catch (err2) {}
+}
+
+// ---- Version 8: Current Readings (one row per asset: type a km / hours reading, plus the latest form reading) ----
+// Typed columns are yours. 'Form ...' columns are filled in by the script from Diesel & Petrol (and
+// Machinery Service) records. 'Current ...' columns are worked out: the newest of typed and form readings.
+var READINGS_SHEET = 'Current Readings';
+var READINGS_HEADERS = ['Asset ID', 'Name', 'Type', 'Rego', 'Register Status', 'Reads In',
+  'Enter km', 'Enter Hours', 'Date of Reading', 'Source / Note', 'Ignore Form Readings Up To',
+  'Form km', 'Form km Date', 'Form Hours', 'Form Hours Date', 'Form Entered By', 'Form Check',
+  'Current km', 'Current Hours', 'Current Reading Date', 'Current Source', 'Reading Check'];
+var READINGS_KEYS = {
+  'Asset ID': 'assetId', 'Name': 'name', 'Type': 'type', 'Rego': 'rego', 'Register Status': 'status', 'Reads In': 'meter',
+  'Enter km': 'manualKm', 'Enter Hours': 'manualHours', 'Date of Reading': 'manualDate', 'Source / Note': 'note',
+  'Ignore Form Readings Up To': 'ignoreUpTo',
+  'Form km': 'formKm', 'Form km Date': 'formKmDate', 'Form Hours': 'formHours', 'Form Hours Date': 'formHoursDate',
+  'Form Entered By': 'formBy', 'Form Check': 'formCheck',
+  'Current km': 'currentKm', 'Current Hours': 'currentHours', 'Current Reading Date': 'currentDate',
+  'Current Source': 'currentSource', 'Reading Check': 'readingCheck'
+};
+var READINGS_INFO = ['Asset ID', 'Name', 'Type', 'Rego', 'Register Status', 'Reads In'];            // copied from Assets
+var READINGS_TYPED = ['Enter km', 'Enter Hours', 'Date of Reading', 'Source / Note', 'Ignore Form Readings Up To'];
+var READINGS_FORM = ['Form km', 'Form km Date', 'Form Hours', 'Form Hours Date', 'Form Entered By', 'Form Check'];
+var READINGS_CALC = ['Current km', 'Current Hours', 'Current Reading Date', 'Current Source', 'Reading Check'];
+var READINGS_NOTES = {
+  'Enter km': 'TYPE HERE. The odometer reading in km. The date fills in by itself (change it if the reading is older).',
+  'Enter Hours': 'TYPE HERE. The engine hour meter reading. The date fills in by itself (change it if the reading is older).',
+  'Date of Reading': 'Date of the typed reading. Fills in with today when you type a reading. You can change it.',
+  'Source / Note': 'Optional: where the reading came from, e.g. "checked at workshop". Shown as the source.',
+  'Ignore Form Readings Up To': 'Optional date. Fuel/service form readings on or before this date are ignored (test entries, or a replaced meter). Then use Kinagin > Rebuild readings from fuel records.',
+  'Form km': 'Filled in by the script from the Diesel & Petrol and Machinery Service forms. Do not type here.',
+  'Form Check': 'A form reading lower than the current one is ignored and listed here.',
+  'Current km': 'Worked out: the newest of what you typed and the form reading. Used by the Service Schedule, the phones and the report.',
+  'Reading Check': 'Warnings: a lower reading, or a typed reading that disagrees with a form reading.'
+};
+
+function readingsLower(h) { return String(h || '').trim().toLowerCase(); }
+
+function ensureReadingsSheet(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var fresh = !ss.getSheetByName(READINGS_SHEET) || ss.getSheetByName(READINGS_SHEET).getLastRow() === 0;
+  var sheet = ensureHeadedSheet(ss, READINGS_SHEET, READINGS_HEADERS);
+  if (fresh) formatReadingsSheet(sheet);
+  return sheet;
+}
+
+/** Colours, notes and a frozen name column. Cosmetic only, so a failure never stops anything. */
+function formatReadingsSheet(sheet) {
+  try {
+    sheet.setFrozenRows(1);
+    sheet.setFrozenColumns(2);
+    var heads = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+    heads.forEach(function (h, i) {
+      var cell = sheet.getRange(1, i + 1, 1, 1);
+      var colour = READINGS_TYPED.indexOf(h) !== -1 ? '#fff2cc' : (READINGS_CALC.indexOf(h) !== -1 ? '#d9ead3' : '#eeeeee');
+      cell.setBackground(colour);
+      if (READINGS_NOTES[h]) cell.setNote(READINGS_NOTES[h]);
+    });
+  } catch (err) {}
+}
+
+/** Adds a row for every asset in the Assets tab that has none, and refreshes the copied columns. */
+function syncReadingsAssets(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureReadingsSheet(ss);
+  var assets = readAssets(ss);
+  var table = readTable(sheet, READINGS_KEYS);
+  var headers = table.headers;
+  var have = {};
+  table.rows.forEach(function (r) { if (r.assetId !== undefined && r.assetId !== '') have[String(r.assetId).toLowerCase()] = r; });
+  var added = [];
+  assets.forEach(function (a) { if (!have[a.id.toLowerCase()]) added.push(a); });
+  if (added.length) {
+    var start = Math.max(sheet.getLastRow(), 1) + 1;
+    var rows = added.map(function (a) {
+      return headers.map(function (h) { return h === 'Asset ID' ? a.id : ''; });
+    });
+    sheet.getRange(start, 1, rows.length, headers.length).setValues(rows);
+    table = readTable(sheet, READINGS_KEYS);
+  }
+  var byId = {};
+  assets.forEach(function (a) { byId[a.id.toLowerCase()] = a; });
+  var last = sheet.getLastRow();
+  if (last >= 2) {
+    var spec = { 'Name': 'name', 'Type': 'type', 'Rego': 'rego', 'Register Status': 'status', 'Reads In': 'meter' };
+    Object.keys(spec).forEach(function (h) {
+      var col = headers.indexOf(h);
+      if (col === -1) return;
+      var existing = sheet.getRange(2, col + 1, last - 1, 1).getValues();
+      var vals = [], changed = false;
+      var idCol = headers.indexOf('Asset ID');
+      var ids = sheet.getRange(2, idCol + 1, last - 1, 1).getValues();
+      for (var i = 0; i < ids.length; i++) {
+        var a = byId[String(ids[i][0]).trim().toLowerCase()];
+        var v = existing[i][0];
+        if (a) {
+          var nv = a[spec[h]] === undefined ? '' : a[spec[h]];
+          if (h === 'Reads In') nv = a.meter === 'none' ? '' : a.meter;
+          if (nv !== v) { v = nv; changed = true; }
+        }
+        vals.push([v]);
+      }
+      if (changed) sheet.getRange(2, col + 1, vals.length, 1).setValues(vals);
+    });
+  }
+  return { added: added.length, total: assets.length };
+}
+
+function setupReadingsTab(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureReadingsSheet(ss);
+  var r = syncReadingsAssets(ss);
+  recalcReadings(ss);
+  return r;
+}
+
+/** Picks the current value of one meter from a typed and a form reading (see the Version 8 notes). */
+function readingPick(manualV, manualD, formV, formD, unit) {
+  var m = svcNum(manualV), f = svcNum(formV);
+  var md = svcYmd(manualD), fd = svcYmd(formD);
+  var out = { value: null, date: '', from: '', check: '' };
+  if (m === null && f === null) return out;
+  if (f === null) { out.value = m; out.date = md; out.from = 'typed'; return out; }
+  if (m === null) { out.value = f; out.date = fd; out.from = 'form'; return out; }
+  var mn = svcDayNo(md), fn = svcDayNo(fd);
+  var typedWins = fn === null || (mn !== null && (mn > fn || (mn === fn && m >= f)));
+  if (typedWins) {
+    out.value = m; out.date = md; out.from = 'typed';
+    if (m < f) out.check = 'Typed ' + svcFmt(m) + ' ' + unit + ' is lower than the form reading ' + svcFmt(f) + ' ' + unit + (fd ? ' (' + svcNiceDate(fd) + ')' : '') + ' - check the meter';
+  } else if (f >= m) {
+    out.value = f; out.date = fd; out.from = 'form';
+    if (mn === fn) out.check = 'Typed ' + svcFmt(m) + ' ' + unit + ' is lower than the form reading ' + svcFmt(f) + ' ' + unit + ' of the same day - kept the higher one. Give the typed reading a later date if the meter was replaced';
+  } else {
+    out.value = m; out.date = md; out.from = 'typed';
+    out.check = 'Form reading ' + svcFmt(f) + ' ' + unit + ' (' + svcNiceDate(fd) + ') is lower than the typed ' + svcFmt(m) + ' ' + unit + ' - kept the higher one. Type a new reading if the meter was replaced';
+  }
+  return out;
+}
+
+/** Current km / hours of one Current Readings row: { km, hours, date, source, check }. */
+function readingEffective(r) {
+  var k = readingPick(r.manualKm, r.manualDate, r.formKm, r.formKmDate, 'km');
+  var h = readingPick(r.manualHours, r.manualDate, r.formHours, r.formHoursDate, 'h');
+  var primary = (String(r.meter || '').toLowerCase() === 'hours' ? [h, k] : [k, h]).filter(function (x) { return x.value !== null; })[0];
+  var source = '';
+  if (primary) {
+    var note = String(r.note || '').trim();
+    source = primary.from === 'typed' ? (note || 'Typed in sheet') : 'App form' + (String(r.formBy || '').trim() ? ' (' + String(r.formBy).trim() + ')' : '');
+  }
+  var checks = [];
+  [r.formCheck, k.check, h.check].forEach(function (c) { if (c) checks.push(String(c)); });
+  return { km: k.value, hours: h.value, date: primary ? primary.date : '', source: source,
+    kmDate: k.date, hoursDate: h.date, check: checks.join('; ') };
+}
+
+/** Effective readings by lower-case asset id (only assets with a reading). */
+function readingsMap(ss) {
+  var out = {};
+  try {
+    var sheet = (ss || SpreadsheetApp.getActiveSpreadsheet()).getSheetByName(READINGS_SHEET);
+    if (!sheet || sheet.getLastRow() < 2) return out;
+    readTable(sheet, READINGS_KEYS).rows.forEach(function (r) {
+      var id = String(r.assetId === undefined ? '' : r.assetId).trim().toLowerCase();
+      if (!id) return;
+      var e = readingEffective(r);
+      if (e.km !== null || e.hours !== null) out[id] = e;
+    });
+  } catch (err) {}
+  return out;
+}
+
+/** Lays an effective reading over a schedule row. Returns true when something was set. */
+function overlayReading(row, e) {
+  if (!e) return false;
+  var did = false;
+  if (e.km !== null && e.km !== undefined) { row.currentKm = e.km; did = true; }
+  if (e.hours !== null && e.hours !== undefined) { row.currentHours = e.hours; did = true; }
+  if (did) { row.readingDate = e.date; row.readingSource = e.source; }
+  return did;
+}
+
+/** For the phones: current reading of every asset that has one. */
+function readReadings(ss) {
+  var map = readingsMap(ss);
+  return Object.keys(map).map(function (id) {
+    var e = map[id];
+    return { assetId: id, km: e.km, hours: e.hours, date: e.date, source: e.source, check: e.check };
+  });
+}
+
+/** Writes the Current ... columns (and a date for typed readings that have none). */
+function recalcReadings(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(READINGS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  var table = readTable(sheet, READINGS_KEYS);
+  var headers = table.headers;
+  var last = sheet.getLastRow();
+  var today = todayYmd();
+  var dateCol = headers.indexOf('Date of Reading');
+  var dateFixes = false;
+  var dates = dateCol === -1 ? null : sheet.getRange(2, dateCol + 1, last - 1, 1).getValues();
+  table.rows.forEach(function (r) {
+    var typed = svcNum(r.manualKm) !== null || svcNum(r.manualHours) !== null;
+    if (typed && dates && !svcYmd(r.manualDate)) { dates[r._row - 2][0] = today; r.manualDate = today; dateFixes = true; }
+  });
+  if (dateFixes) sheet.getRange(2, dateCol + 1, dates.length, 1).setValues(dates);
+  var calc = {};
+  table.rows.forEach(function (r) { calc[r._row] = readingEffective(r); });
+  var colValue = {
+    'Current km': function (e) { return e.km === null ? '' : e.km; },
+    'Current Hours': function (e) { return e.hours === null ? '' : e.hours; },
+    'Current Reading Date': function (e) { return e.date; },
+    'Current Source': function (e) { return e.source; },
+    'Reading Check': function (e) { return e.check; }
+  };
+  READINGS_CALC.forEach(function (h) {
+    var col = headers.indexOf(h);
+    if (col === -1) return;
+    var vals = [];
+    for (var row = 2; row <= last; row++) vals.push([calc[row] ? colValue[h](calc[row]) : '']);
+    sheet.getRange(2, col + 1, vals.length, 1).setValues(vals);
+  });
+  return table.rows.length;
+}
+
+/**
+ * A new reading from a form goes into the Form columns of the asset's row unless it is LOWER than the
+ * current reading: then it is ignored and listed in Form Check. state = { km, kmDate, hours, hoursDate, by, check }.
+ */
+function foldFormReading(state, current, km, hours, date, by, ignoreUpTo) {
+  var res = { applied: false, lower: false, ignored: false };
+  var cut = svcDayNo(svcYmd(ignoreUpTo));
+  var no = svcDayNo(date);
+  if (cut !== null && no !== null && no <= cut) { res.ignored = true; return res; }
+  var lowerMsg = '';
+  [['km', km, 'km', current.km], ['hours', hours, 'h', current.hours]].forEach(function (d) {
+    if (d[1] === null || d[1] === undefined) return;
+    var baseline = d[3];
+    if (baseline !== null && baseline !== undefined && d[1] < baseline) {
+      res.lower = true;
+      lowerMsg = 'Lower reading ignored: ' + svcFmt(d[1]) + ' ' + d[2] + ' on ' + svcNiceDate(date) + (by ? ' (' + by + ')' : '') + ' - current is ' + svcFmt(baseline) + ' ' + d[2];
+      return;
+    }
+    state[d[0]] = d[1];
+    state[d[0] + 'Date'] = date;
+    state.by = by || state.by;
+    res.applied = true;
+  });
+  if (res.lower) state.check = lowerMsg;
+  else if (res.applied) state.check = '';
+  return res;
+}
+
+function readingsStateOf(r) {
+  return { km: svcNum(r.formKm), kmDate: svcYmd(r.formKmDate), hours: svcNum(r.formHours), hoursDate: svcYmd(r.formHoursDate),
+    by: String(r.formBy || ''), check: String(r.formCheck || '') };
+}
+
+function readingsWriteForm(sheet, headers, rowNo, state) {
+  var put = { 'Form km': state.km === null ? '' : state.km, 'Form km Date': state.kmDate || '',
+    'Form Hours': state.hours === null ? '' : state.hours, 'Form Hours Date': state.hoursDate || '',
+    'Form Entered By': state.by || '', 'Form Check': state.check || '' };
+  Object.keys(put).forEach(function (h) { setCell(sheet, rowNo, headers, h, put[h]); });
+}
+
+/** After a fuel or service record is saved: update that asset's latest form reading. */
+function applyFormReading(ss, assetId, km, hours, date, by) {
+  if (!assetId || (km === null && hours === null)) return { applied: false };
+  var sheet = ensureReadingsSheet(ss);
+  var idKey = String(assetId).trim().toLowerCase();
+  var find = function () {
+    var t = readTable(sheet, READINGS_KEYS);
+    var hit = t.rows.filter(function (r) { return String(r.assetId === undefined ? '' : r.assetId).trim().toLowerCase() === idKey; })[0];
+    return { table: t, row: hit };
+  };
+  var found = find();
+  if (!found.row) {
+    syncReadingsAssets(ss);
+    found = find();
+  }
+  if (!found.row) return { applied: false, reason: 'asset not in Assets tab' };
+  var r = found.row;
+  var state = readingsStateOf(r);
+  var cur = readingEffective(r);
+  var res = foldFormReading(state, cur, km, hours, date, by, r.ignoreUpTo);
+  readingsWriteForm(sheet, found.table.headers, r._row, state);
+  recalcReadings(ss);
+  return res;
+}
+
+/** Reads "258 km / 354 h", "1243 km" or a bare number (km or hours by the asset's meter). */
+function parseOdoText(text, meter) {
+  var s = String(text === undefined || text === null ? '' : text).trim();
+  var out = { km: null, hours: null };
+  if (!s) return out;
+  var num = function (x) { return svcNum(String(x).replace(/,/g, '')); };
+  var mk = /(\d[\d,]*\.?\d*)\s*km\b/i.exec(s);
+  var mh = /(\d[\d,]*\.?\d*)\s*(?:hours?|hrs?|h)\b/i.exec(s);
+  if (mk) out.km = num(mk[1]);
+  if (mh) out.hours = num(mh[1]);
+  if (!mk && !mh) {
+    var n = svcNum(s);
+    if (n !== null) { if (meter === 'km') out.km = n; else if (meter === 'hours') out.hours = n; }
+  }
+  return out;
+}
+
+function assetNameLookup(ss) {
+  var map = {};
+  readAssets(ss).forEach(function (a) { map[a.name.trim().toLowerCase()] = a.id; });
+  return map;
+}
+
+/** Fuel / service rows from the Sheet as { tab, order, date, assetId, name, km, hours, text, by, notes }. */
+function collectFormRecords(ss) {
+  var out = [];
+  var names = assetNameLookup(ss);
+  var tz = Session.getScriptTimeZone();
+  [['Diesel & Petrol', 'fuel'], ['Service Records', 'service']].forEach(function (t) {
+    var sheet = ss.getSheetByName(t[0]);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    var heads = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+    var n = sheet.getLastRow() - 1;
+    var col = function (names) {   // one column only (the fuel tab also holds large signature images)
+      for (var i = 0; i < names.length; i++) {
+        var c = heads.indexOf(names[i]);
+        if (c !== -1) return sheet.getRange(2, c + 1, n, 1).getValues().map(function (x) { return x[0]; });
+      }
+      return null;
+    };
+    var date = col(['Date']), id = col(['Asset ID']), veh = col(['Vehicle', 'Equipment', 'Asset']), odoText = col(['Hours/Odo']),
+      km = col(['Odometer (km)']), hrs = col(['Engine Hours']), by = col(['Filled By', 'Done By']), notes = col(['Notes']);
+    var get = function (arr, i) { return arr ? arr[i] : ''; };
+    for (var i = 0; i < n; i++) {
+      var d = get(date, i);
+      if (d instanceof Date) d = Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+      var name = String(get(veh, i) || '').trim();
+      var assetId = String(get(id, i) || '').trim() || names[name.toLowerCase()] || LEGACY_FUEL_NAMES[name.toLowerCase()] || '';
+      out.push({ tab: t[0], order: out.length, date: svcYmd(d), assetId: assetId, name: name, km: svcNum(get(km, i)), hours: svcNum(get(hrs, i)),
+        text: get(odoText, i), by: String(get(by, i) || '').trim(), notes: String(get(notes, i) || '') });
+    }
+  });
+  return out;
+}
+
+/**
+ * Rebuilds the Form columns of Current Readings from every fuel and service record (oldest first), then
+ * recalculates. Typed columns are never touched. Rows with 'test' in the notes are skipped.
+ */
+function rebuildCurrentReadings(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureReadingsSheet(ss);
+  syncReadingsAssets(ss);
+  var table = readTable(sheet, READINGS_KEYS);
+  var headers = table.headers;
+  var rows = {};
+  var states = {};
+  table.rows.forEach(function (r) {
+    var id = String(r.assetId === undefined ? '' : r.assetId).trim().toLowerCase();
+    if (!id) return;
+    rows[id] = r;
+    states[id] = { km: null, kmDate: '', hours: null, hoursDate: '', by: '', check: '' };
+  });
+  var records = collectFormRecords(ss).sort(function (a, b) {
+    var da = a.date || '0000', db = b.date || '0000';
+    return da < db ? -1 : (da > db ? 1 : a.order - b.order);
+  });
+  var sum = { records: records.length, withReading: 0, noReading: 0, unmatched: {}, unmatchedCount: 0, skippedTest: 0, ignored: 0, lower: 0, applied: 0, assetsWithFormReading: 0 };
+  records.forEach(function (rec) {
+    var id = rec.assetId.toLowerCase();
+    var row = rows[id];
+    var meter = row ? String(row.meter || '').toLowerCase() : '';
+    var km = rec.km, hours = rec.hours;
+    if (km === null && hours === null) { var p = parseOdoText(rec.text, meter); km = p.km; hours = p.hours; }
+    var hasText = String(rec.text === undefined || rec.text === null ? '' : rec.text).trim() !== '';
+    if (!row) {
+      if (km !== null || hours !== null || hasText) { var key = rec.name || '(no name)'; sum.unmatched[key] = (sum.unmatched[key] || 0) + 1; sum.unmatchedCount++; }
+      else sum.noReading++;
+      return;
+    }
+    if (km === null && hours === null) { sum.noReading++; return; }
+    sum.withReading++;
+    if (/\btest\b/i.test(rec.notes)) { sum.skippedTest++; return; }
+    var st = states[id];
+    var cur = readingEffective({ manualKm: row.manualKm, manualHours: row.manualHours, manualDate: row.manualDate, note: row.note, meter: row.meter,
+      formKm: st.km, formKmDate: st.kmDate, formHours: st.hours, formHoursDate: st.hoursDate, formBy: st.by, formCheck: '' });
+    var res = foldFormReading(st, cur, km, hours, rec.date || todayYmd(), rec.by, row.ignoreUpTo);
+    if (res.ignored) sum.ignored++;
+    if (res.lower) sum.lower++;
+    if (res.applied) sum.applied++;
+  });
+  Object.keys(rows).forEach(function (id) {
+    readingsWriteForm(sheet, headers, rows[id]._row, states[id]);
+    if (states[id].km !== null || states[id].hours !== null) sum.assetsWithFormReading++;
+  });
+  recalcReadings(ss);
+  recalcServiceSchedule(ss);
+  return sum;
+}
+
+/** A reading typed into the Service Schedule's Current km / Hours moves to Current Readings. */
+function scheduleReadingEdited(ss, sheet, range) {
+  if (range.getNumRows() !== 1 || range.getNumColumns() !== 1) return;
+  var head = String(sheet.getRange(1, range.getColumn(), 1, 1).getValues()[0][0]).trim();
+  if ((head !== 'Current km' && head !== 'Current Hours') || range.getRow() < 2) return;
+  var value = svcNum(range.getValue());
+  if (value === null) return;
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  var assetId = String(sheet.getRange(range.getRow(), headers.indexOf('Asset ID') + 1, 1, 1).getValue()).trim();
+  if (!assetId) return;
+  var rs = ensureReadingsSheet(ss);
+  syncReadingsAssets(ss);
+  var t = readTable(rs, READINGS_KEYS);
+  var hit = t.rows.filter(function (r) { return String(r.assetId === undefined ? '' : r.assetId).trim().toLowerCase() === assetId.toLowerCase(); })[0];
+  if (!hit) return;
+  setCell(rs, hit._row, t.headers, head === 'Current km' ? 'Enter km' : 'Enter Hours', value);
+  setCell(rs, hit._row, t.headers, 'Date of Reading', todayYmd());
+  setCell(rs, hit._row, t.headers, 'Source / Note', 'Typed on Service Schedule');
+  recalcReadings(ss);
+}
+
+/** A reading typed on Current Readings gets today's date; then everything is recalculated. */
+function readingsEdited(ss, sheet, range) {
+  if (range.getRow() < 2 && range.getLastRow() < 2) return;
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  var c0 = range.getColumn(), c1 = range.getLastColumn();
+  var inRange = function (h) { var c = headers.indexOf(h) + 1; return c > 0 && c >= c0 && c <= c1; };
+  if ((inRange('Enter km') || inRange('Enter Hours')) && !inRange('Date of Reading')) {
+    var dateCol = headers.indexOf('Date of Reading') + 1;
+    var today = todayYmd();
+    for (var row = Math.max(range.getRow(), 2); row <= range.getLastRow(); row++) {
+      var hasValue = ['Enter km', 'Enter Hours'].some(function (h) {
+        var c = headers.indexOf(h) + 1;
+        return c >= c0 && c <= c1 && String(sheet.getRange(row, c, 1, 1).getValue()).trim() !== '';
+      });
+      if (hasValue && dateCol > 0) sheet.getRange(row, dateCol, 1, 1).setValue(today);
+    }
+  }
+  recalcReadings(ss);
+  recalcServiceSchedule(ss);
+}
+
+function showMessage(text) {
+  try { SpreadsheetApp.getUi().alert(text); } catch (err) {}
+}
+
+function setupReadingsMenu() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var r = setupReadingsTab(ss);
+  recalcServiceSchedule(ss);
+  showMessage('Current Readings: ' + r.total + ' assets listed (' + r.added + ' new). Type km or hours in the yellow columns.');
+}
+
+function rebuildReadingsMenu() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var s = rebuildCurrentReadings(ss);
+  var names = Object.keys(s.unmatched).map(function (n) { return n + ' (' + s.unmatched[n] + ')'; }).join(', ');
+  showMessage('Read ' + s.records + ' fuel/service records. ' + s.withReading + ' had a km or hours reading; ' + s.assetsWithFormReading + ' assets now have a form reading. ' +
+    s.lower + ' lower reading(s) were ignored and flagged. ' + s.unmatchedCount + ' reading(s) could not be matched to an asset' + (names ? ': ' + names : '') + '.');
 }
 
 // Same code as service-due.js (the app and report use that copy). Keep both identical.
@@ -1257,7 +1769,7 @@ function doGet(e) {
       } else {
         var assetSs = SpreadsheetApp.getActiveSpreadsheet();
         result = { status: 'ok', version: SCRIPT_VERSION, today: todayYmd(), assets: readAssets(assetSs),
-          schedule: readSchedule(assetSs), settings: readServiceSettings(assetSs) };
+          schedule: readSchedule(assetSs), settings: readServiceSettings(assetSs), readings: readReadings(assetSs) };
       }
     } else if (params.action === 'chemicals') {
       var badChemKey = keyProblem(params.token);
@@ -1268,7 +1780,7 @@ function doGet(e) {
       }
     } else if (params.ping) {
       // Open on purpose (no data): lets a phone check the address and the script version.
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true };
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true, readings: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (keyProblem(params.token)) {

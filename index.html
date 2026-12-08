@@ -3769,6 +3769,12 @@
       return cache && Array.isArray(cache.schedule) ? cache.schedule : [];
     }
 
+    // Current Readings tab (typed + latest form reading per asset), downloaded with the assets.
+    function getReadings() {
+      const cache = loadAssetCache();
+      return cache && Array.isArray(cache.readings) ? cache.readings : [];
+    }
+
     function getServiceSettings() {
       const cache = loadAssetCache();
       return SVC.settings(cache && cache.settings);
@@ -3847,7 +3853,7 @@
       hoursBox.style.display = asset && needKm ? 'none' : '';
       if (note) {
         if (!asset) { note.textContent = ''; return; }
-        const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords());
+        const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords(), getReadings());
         const val = needKm ? last.km : (needHours ? last.hours : null);
         note.textContent = val === null ? (needKm || needHours ? 'No earlier reading for this ' + (needKm ? 'odometer' : 'hour meter') + ' yet.' : '')
           : 'Last known: ' + SVC.fmt(val) + (needKm ? ' km' : ' h') + (last[(needKm ? 'km' : 'hours') + 'From'] ? ' (' + last[(needKm ? 'km' : 'hours') + 'From'] + ')' : '') + '.';
@@ -3867,7 +3873,7 @@
     // Returns null when fine, else { last, unit, from } for a reading below the last known one.
     function lowerReading(asset, km, hours) {
       if (!asset) return null;
-      const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords());
+      const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords(), getReadings());
       const k = SVC.num(km), h = SVC.num(hours);
       if (k !== null && last.km !== null && k < last.km) return { value: k, last: last.km, unit: 'km', from: last.kmFrom };
       if (h !== null && last.hours !== null && h < last.hours) return { value: h, last: last.hours, unit: 'h', from: last.hoursFrom };
@@ -3943,7 +3949,7 @@
               rego: String(a.rego || ''), status: String(a.status || ''), selectable: String(a.selectable || ''),
               usesFuel: String(a.usesFuel || ''), trackService: String(a.trackService || '') };
           });
-          const save = { url: url, assets: assets, schedule: Array.isArray(data.schedule) ? data.schedule : [], settings: data.settings || {}, fetchedAt: Date.now() };
+          const save = { url: url, assets: assets, schedule: Array.isArray(data.schedule) ? data.schedule : [], settings: data.settings || {}, readings: Array.isArray(data.readings) ? data.readings : [], fetchedAt: Date.now() };
           try { localStorage.setItem(ASSETS_KEY, JSON.stringify(save)); } catch (e) {}
           fillFuelVehicles();
           fillServiceAssets();
