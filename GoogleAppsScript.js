@@ -42,11 +42,26 @@
  *    sign-off column on spray, fertiliser, harvest and training. Always added at the end.
  *  - Chemical Authorisation and Complaints are locked forms (admin name + PIN).
  *
+ * Version 6 (servicing, Dec 2026):
+ *  - 'Assets' tab = master list from the asset register (one row per asset, found by heading,
+ *    so a daily connector job can overwrite it). 'Service Schedule' tab = one row per asset and
+ *    service type with intervals in days / km / hours (whichever comes first), last service,
+ *    current readings and worked-out Next Due / Left / Status. 'Service Settings' holds the
+ *    "due soon" limits (14 days, 250 km, 25 hours). All three are created if missing.
+ *  - GET ?action=assets returns assets + schedule + settings (?action=schedule is the same).
+ *    Same sync key as ?action=employees. ?ping=1 reports assets:true and servicing:true.
+ *  - new 'service' form on its own tab 'Service Records' (open form, no PIN).
+ *  - fuel and service records update Current km / hours (never lowered) and a service record
+ *    resets Last Service of its schedule row. Fuel rows get Asset ID, Reading Lower Than Last and
+ *    Service Warning columns at the end. Older fuel names are matched to an Asset ID where clear.
+ *  - Kinagin menu: Set up servicing tabs / Recalculate service schedule. Editing the schedule
+ *    by hand recalculates it (simple onEdit trigger).
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 5;
+var SCRIPT_VERSION = 6;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -67,7 +82,8 @@ var SHEET_NAMES = {
   'complaint': 'Complaints',
   'packing': 'Packing Record',
   'process': 'Process Monitoring',
-  'compost': 'Compost Treatment'
+  'compost': 'Compost Treatment',
+  'service': 'Service Records'
 };
 
 // Forms that need an active admin's name + PIN. Keep in step with LOCKED_FORMS in index.html.
@@ -162,6 +178,461 @@ var V5_FIELDS = {
 };
 var V5_NEW_TYPES = ['chemauth', 'bait', 'pestsighting', 'complaint', 'packing', 'process', 'compost'];
 
+// ---- Version 6: servicing (Assets, Service Schedule, Service Records) ----
+// Assets is the master list from the asset register. Keep it to one heading row + one row per
+// asset so a daily connector job can simply overwrite the whole tab. Columns are found by their
+// heading, so the order may change; extra columns are ignored.
+var ASSETS_SHEET = 'Assets';
+var ASSETS_HEADERS = ['Asset ID', 'Name', 'Type', 'Group', 'Make', 'Model / Description', 'Year', 'Rego',
+  'Serial / VIN', 'Fuel Type', 'Register Status', 'Selectable', 'Uses Fuel', 'Meter', 'Track Service',
+  'Location', 'Register Sheet', 'Notes'];
+var ASSET_KEYS = {
+  'Asset ID': 'id', 'Name': 'name', 'Type': 'type', 'Group': 'group', 'Make': 'make', 'Model / Description': 'model',
+  'Year': 'year', 'Rego': 'rego', 'Serial / VIN': 'serial', 'Fuel Type': 'fuelType', 'Register Status': 'status',
+  'Selectable': 'selectable', 'Uses Fuel': 'usesFuel', 'Meter': 'meter', 'Track Service': 'trackService',
+  'Location': 'location', 'Register Sheet': 'registerSheet', 'Notes': 'notes'
+};
+// One row per asset and service type. Intervals: days, km and/or hours (whichever comes first).
+// The last eight columns are worked out by this script (after every fuel/service record, when
+// the tab is edited by hand, and from the Kinagin menu). Do not type in them.
+var SCHEDULE_SHEET = 'Service Schedule';
+var SCHEDULE_HEADERS = ['Asset ID', 'Asset Name', 'Service Type', 'Interval Days', 'Interval km', 'Interval Hours',
+  'Last Service Date', 'Last Service km', 'Last Service Hours', 'Current km', 'Current Hours',
+  'Reading Date', 'Reading Source', 'Next Due Date', 'Next Due km', 'Next Due Hours',
+  'Days Left', 'km Left', 'Hours Left', 'Status', 'Due Reason', 'Notes'];
+var SCHEDULE_KEYS = {
+  'Asset ID': 'assetId', 'Asset Name': 'assetName', 'Service Type': 'serviceType', 'Interval Days': 'intervalDays',
+  'Interval km': 'intervalKm', 'Interval Hours': 'intervalHours', 'Last Service Date': 'lastDate',
+  'Last Service km': 'lastKm', 'Last Service Hours': 'lastHours', 'Current km': 'currentKm', 'Current Hours': 'currentHours',
+  'Reading Date': 'readingDate', 'Reading Source': 'readingSource', 'Next Due Date': 'nextDate', 'Next Due km': 'nextKm',
+  'Next Due Hours': 'nextHours', 'Days Left': 'daysLeft', 'km Left': 'kmLeft', 'Hours Left': 'hoursLeft',
+  'Status': 'status', 'Due Reason': 'reason', 'Notes': 'notes'
+};
+var SCHEDULE_CALC = ['Next Due Date', 'Next Due km', 'Next Due Hours', 'Days Left', 'km Left', 'Hours Left', 'Status', 'Due Reason'];
+var SERVICE_SETTINGS_SHEET = 'Service Settings';
+var SERVICE_SETTINGS_HEADERS = ['Setting', 'Value', 'What it means'];
+var SERVICE_SETTINGS_ROWS = [
+  ['Due soon - days', 14, 'Show "Due soon" when a date-based service is this many days away or less'],
+  ['Due soon - km', 250, 'Show "Due soon" when a km-based service is this many km away or less'],
+  ['Due soon - hours', 25, 'Show "Due soon" when an hours-based service is this many hours away or less']
+];
+// Fuel vehicle names used by the app before December 2026, so older records still find their asset.
+// The two MF5711SL tractors (T8/T9) shared one name, so that name is left out on purpose.
+var LEGACY_FUEL_NAMES = {
+  '2022 great wall cannon': 'v1', '2022 great wall cannon (previously 422fy9': 'v2', '2018 toyota hilux': 'v3',
+  '2017 ford ranger': 'v4', '2016 ford ranger 3.2 (4x4), pu xls, pxii, dual cab utility': 'v5', '1991 toyota landcruiser': 'v6',
+  '2013 toyota hilux ute': 'v7', '2013 toyota hilux sr (4x4), kun26r, my12, c/chas': 'v8',
+  '2010 toyota camry hybrid, ahv40r, 4d sedan': 'v9', '2005 holden rodeo lx, ra, c/chas (previously ato13b)': 'v10',
+  '2000 mazda bravo': 'v11', '1988 toyota landcruiser hj75': 'v12', 'holden rodeo': 'v13', 'old holden rodeo': 'v14',
+  'international tip truck': 'v17', 'ud cwah5 truck': 'v20', 'yamaha agbike 2000': 'v24', 'yu1004-1': 'T1', 'yu1004': 'T2',
+  'john deere 7r 230': 'T3', 'massey ferguson 5711es.d4': 'T4', 'john deere 6110m': 'T5', 'john deere 3038r': 'T6',
+  'iseki tg6490': 'T7', 'new holland t7060': 'T10', 'massey ferguson 275': 'T11', 'n9400 trx': 'T12', 'fendt 714': 'T13',
+  'stx 375 steiger': 'T14', 'john deere 6620': 'T15', 'new holland tm165 4wd cab tractor': 'T16',
+  'ford 5000 special cane tractor': 'T17', 'john deere 3140 tractor': 'T20', 'shibaura 8340 tractor': 'T21',
+  'john deere 6110': 'T22', 'john deere 8450': 'T23', 'ford 5000 tractor': 'T24', 'john deere 710g backhoe': 'BH1',
+  'komatsu dump truck hd200 no. 2': 'DT1', 'komatsu dump truck hd200 no. 3': 'DT2', 'caterpillar 12g grader': 'MG1',
+  'grader 2153': 'MG2', 'dynapac roller ca251 / ca30d': 'RO1', 'roller and roller and drum': 'R02',
+  'caterpillar 615 elevating motor scraper': 'SC1', 'woodchipper': 'WH1', 'gt26 deluxe yanmar 10hp 3600rpm': 'WH2',
+  'sawdust machine': 'WH3', 'jlg scissor lift 7.7m': 'SL1', 'pressure washer': 'WS16'
+};
+// Version 6 columns added at the end of existing tabs: [Sheet heading, record field]
+var V6_FIELDS = {
+  fuel: [['Asset ID', 'assetId'], ['Reading Lower Than Last', 'readingLower'], ['Service Warning', 'serviceWarning']]
+};
+
+/** Creates a tab with its headings when it is missing; adds missing headings at the end. Never reorders. */
+function ensureHeadedSheet(ss, name, headers) {
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) sheet = ss.insertSheet(name);
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(headers);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  var have = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h).trim(); });
+  var missing = headers.filter(function (h) { return have.indexOf(h) === -1; });
+  if (missing.length) {
+    sheet.getRange(1, have.length + 1, 1, missing.length).setValues([missing]);
+    sheet.getRange(1, have.length + 1, 1, missing.length).setFontWeight('bold');
+  }
+  return sheet;
+}
+
+function ensureAssetsSheet(ss) { return ensureHeadedSheet(ss || SpreadsheetApp.getActiveSpreadsheet(), ASSETS_SHEET, ASSETS_HEADERS); }
+function ensureScheduleSheet(ss) { return ensureHeadedSheet(ss || SpreadsheetApp.getActiveSpreadsheet(), SCHEDULE_SHEET, SCHEDULE_HEADERS); }
+function ensureServiceSettingsSheet(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureHeadedSheet(ss, SERVICE_SETTINGS_SHEET, SERVICE_SETTINGS_HEADERS);
+  if (sheet.getLastRow() < 2) SERVICE_SETTINGS_ROWS.forEach(function (r) { sheet.appendRow(r); });
+  return sheet;
+}
+
+/** Run once from the editor (or the Kinagin menu) to create the three servicing tabs. Safe to repeat. */
+function setupServicingTabs() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureAssetsSheet(ss);
+  ensureScheduleSheet(ss);
+  ensureServiceSettingsSheet(ss);
+  recalcServiceSchedule(ss);
+}
+
+// Reads a tab into objects keyed by keyMap (matched on the heading text, ignoring case/spaces).
+function readTable(sheet, keyMap) {
+  var values = sheet.getDataRange().getValues();
+  if (!values.length) return { headers: [], rows: [] };
+  var headers = values[0].map(function (h) { return String(h).trim(); });
+  var lookup = {};
+  Object.keys(keyMap).forEach(function (h) { lookup[h.toLowerCase()] = keyMap[h]; });
+  var tz = Session.getScriptTimeZone();
+  var rows = [];
+  for (var i = 1; i < values.length; i++) {
+    var obj = { _row: i + 1 };
+    var any = false;
+    headers.forEach(function (h, j) {
+      var key = lookup[h.toLowerCase()];
+      if (!key) return;
+      var v = values[i][j];
+      if (v instanceof Date) v = Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+      v = v === null || v === undefined ? '' : v;
+      if (typeof v === 'string') v = v.trim();
+      if (v !== '') any = true;
+      obj[key] = v;
+    });
+    if (any) rows.push(obj);
+  }
+  return { headers: headers, rows: rows };
+}
+
+function yesText(v) { return /^(y|yes|true|1|x)$/i.test(String(v === undefined || v === null ? '' : v).trim()); }
+
+function meterText(v) {
+  var s = String(v || '').trim().toLowerCase();
+  if (/^(km|kms|odometer|odo)$/.test(s)) return 'km';
+  if (/^(h|hr|hrs|hour|hours|engine hours)$/.test(s)) return 'hours';
+  return 'none';
+}
+
+/** Assets for the phones. Selectable blank = worked out from the register status (Active / Under Repair). */
+function readAssets(ss) {
+  var table = readTable(ensureAssetsSheet(ss), ASSET_KEYS);
+  return table.rows.filter(function (a) { return String(a.id || '') !== ''; }).map(function (a) {
+    var status = String(a.status || '');
+    var sel = String(a.selectable || '').trim();
+    var st = status.trim().toLowerCase();
+    return {
+      id: String(a.id), name: String(a.name || a.model || a.id), type: String(a.type || ''), group: String(a.group || a.type || 'Other'),
+      make: String(a.make || ''), model: String(a.model || ''), rego: String(a.rego || ''), serial: String(a.serial || ''),
+      fuelType: String(a.fuelType || ''), status: status,
+      selectable: sel ? (yesText(sel) ? 'Y' : 'N') : ((st === '' || st === 'active' || st === 'under repair') ? 'Y' : 'N'),
+      usesFuel: yesText(a.usesFuel) ? 'Y' : 'N', meter: meterText(a.meter), trackService: yesText(a.trackService) ? 'Y' : 'N',
+      notes: String(a.notes || '')
+    };
+  });
+}
+
+function readServiceSettings(ss) {
+  var sheet = ensureServiceSettingsSheet(ss);
+  var values = sheet.getDataRange().getValues();
+  var raw = {};
+  values.slice(1).forEach(function (r) {
+    var label = String(r[0] || '').toLowerCase();
+    if (label.indexOf('day') !== -1) raw.soonDays = r[1];
+    else if (label.indexOf('km') !== -1) raw.soonKm = r[1];
+    else if (label.indexOf('hour') !== -1) raw.soonHours = r[1];
+  });
+  return svcSettings(raw);
+}
+
+function todayYmd() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+
+function scheduleCalcValues(row, settings, today) {
+  var r = svcCompute(row, settings, today);
+  var blank = function (v) { return v === null || v === undefined ? '' : v; };
+  return {
+    'Next Due Date': r.nextDate, 'Next Due km': blank(r.nextKm), 'Next Due Hours': blank(r.nextHours),
+    'Days Left': blank(r.daysLeft), 'km Left': blank(r.kmLeft), 'Hours Left': blank(r.hoursLeft),
+    'Status': r.status, 'Due Reason': r.reason
+  };
+}
+
+/** Schedule rows for the phones and the report, with next due / left / status worked out. */
+function readSchedule(ss) {
+  var settings = readServiceSettings(ss);
+  var today = todayYmd();
+  var table = readTable(ensureScheduleSheet(ss), SCHEDULE_KEYS);
+  return table.rows.filter(function (r) { return String(r.assetId || '') !== ''; }).map(function (r) {
+    var out = {};
+    ['assetId', 'assetName', 'serviceType', 'intervalDays', 'intervalKm', 'intervalHours', 'lastDate', 'lastKm', 'lastHours',
+      'currentKm', 'currentHours', 'readingDate', 'readingSource', 'notes'].forEach(function (k) { out[k] = r[k] === undefined ? '' : r[k]; });
+    out.assetId = String(out.assetId);
+    out.lastDate = svcYmd(out.lastDate);
+    out.readingDate = svcYmd(out.readingDate);
+    var c = svcCompute(out, settings, today);
+    out.nextDate = c.nextDate; out.nextKm = c.nextKm; out.nextHours = c.nextHours;
+    out.daysLeft = c.daysLeft; out.kmLeft = c.kmLeft; out.hoursLeft = c.hoursLeft;
+    out.status = c.status; out.reason = c.reason;
+    return out;
+  });
+}
+
+/** Rewrites the worked-out columns (Next Due ... Due Reason) of the Service Schedule tab. */
+function recalcServiceSchedule(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureScheduleSheet(ss);
+  var settings = readServiceSettings(ss);
+  var today = todayYmd();
+  var table = readTable(sheet, SCHEDULE_KEYS);
+  var last = sheet.getLastRow();
+  if (last < 2) return 0;
+  var calc = {};
+  table.rows.forEach(function (r) { calc[r._row] = scheduleCalcValues(r, settings, today); });
+  SCHEDULE_CALC.forEach(function (h) {
+    var col = table.headers.indexOf(h);
+    if (col === -1) return;
+    var vals = [];
+    for (var row = 2; row <= last; row++) vals.push([calc[row] ? calc[row][h] : '']);
+    sheet.getRange(2, col + 1, vals.length, 1).setValues(vals);
+  });
+  return table.rows.length;
+}
+
+function assetIdForName(ss, name) {
+  var key = String(name || '').trim().toLowerCase();
+  if (!key) return '';
+  var match = '';
+  try {
+    readAssets(ss).forEach(function (a) { if (!match && a.name.trim().toLowerCase() === key) match = a.id; });
+  } catch (e) {}
+  return match || LEGACY_FUEL_NAMES[key] || '';
+}
+
+function setCell(sheet, row, headers, heading, value) {
+  var col = headers.indexOf(heading);
+  if (col === -1) return;
+  sheet.getRange(row, col + 1, 1, 1).setValues([[value]]);
+}
+
+/**
+ * After a fuel or service record: newer km / hours go into Current km / Current Hours of every
+ * schedule row for that asset (a lower reading is never written over a higher one). A service
+ * record also becomes the Last Service of its schedule row (a new row is added for a new service type).
+ */
+function updateScheduleFromRecord(ss, type, data) {
+  var assetId = String(data.assetId || '').trim();
+  if (!assetId || (type !== 'fuel' && type !== 'service')) return { updated: 0 };
+  var sheet = ensureScheduleSheet(ss);
+  var table = readTable(sheet, SCHEDULE_KEYS);
+  var headers = table.headers;
+  var km = svcNum(data.odometer), hours = svcNum(data.engineHours);
+  var date = svcYmd(data.date) || todayYmd();
+  var source = (type === 'fuel' ? 'Refuel' : 'Service') + ' (app)';
+  var idKey = assetId.toLowerCase();
+  var mine = table.rows.filter(function (r) { return String(r.assetId || '').toLowerCase() === idKey; });
+  var serviceType = String(data.serviceType || '').trim() || 'General service';
+  var assetName = String(data.assetName || data.equipment || '');
+
+  var wantRow = type === 'service'
+    ? !mine.some(function (r) { return String(r.serviceType || '').trim().toLowerCase() === serviceType.toLowerCase(); })
+    : !mine.length && readAssets(ss).some(function (a) { return a.id.toLowerCase() === idKey && a.trackService === 'Y'; });
+  if (wantRow) {
+    var fresh = headers.map(function (h) {
+      if (h === 'Asset ID') return assetId;
+      if (h === 'Asset Name') return assetName;
+      if (h === 'Service Type') return type === 'service' ? serviceType : 'General service';
+      if (h === 'Notes') return 'Added by the app ' + date;
+      return '';
+    });
+    sheet.appendRow(fresh);
+    table = readTable(sheet, SCHEDULE_KEYS);
+    mine = table.rows.filter(function (r) { return String(r.assetId || '').toLowerCase() === idKey; });
+  }
+
+  var updated = 0;
+  mine.forEach(function (r) {
+    var changed = false;
+    var curKm = svcNum(r.currentKm), curHours = svcNum(r.currentHours);
+    if (km !== null && (curKm === null || km >= curKm)) { setCell(sheet, r._row, headers, 'Current km', km); changed = true; }
+    if (hours !== null && (curHours === null || hours >= curHours)) { setCell(sheet, r._row, headers, 'Current Hours', hours); changed = true; }
+    if (changed) {
+      setCell(sheet, r._row, headers, 'Reading Date', date);
+      setCell(sheet, r._row, headers, 'Reading Source', source);
+    }
+    if (type === 'service' && String(r.serviceType || '').trim().toLowerCase() === serviceType.toLowerCase()) {
+      var lastNo = svcDayNo(svcYmd(r.lastDate));
+      if (lastNo === null || svcDayNo(date) >= lastNo) {
+        setCell(sheet, r._row, headers, 'Last Service Date', date);
+        setCell(sheet, r._row, headers, 'Last Service km', km !== null ? km : '');
+        setCell(sheet, r._row, headers, 'Last Service Hours', hours !== null ? hours : '');
+        changed = true;
+      }
+    }
+    if (changed) updated++;
+  });
+  recalcServiceSchedule(ss);
+  return { updated: updated };
+}
+
+/** Recalculates the schedule when someone edits the Service Schedule or Service Settings tab by hand. */
+function onEdit(e) {
+  try {
+    var sheet = e && e.range ? e.range.getSheet() : null;
+    var name = sheet ? sheet.getName() : '';
+    if (name === SCHEDULE_SHEET || name === SERVICE_SETTINGS_SHEET) recalcServiceSchedule(e.source || SpreadsheetApp.getActiveSpreadsheet());
+  } catch (err) {}
+}
+
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi().createMenu('Kinagin')
+      .addItem('Set up servicing tabs', 'setupServicingTabs')
+      .addItem('Recalculate service schedule', 'recalcServiceSchedule')
+      .addToUi();
+  } catch (err) {}
+}
+
+// Same code as service-due.js (the app and report use that copy). Keep both identical.
+// ==== SERVICE-DUE SHARED START ====
+// Whichever comes first (days, km or hours) sets the status. Blank intervals = not tracked yet.
+var SERVICE_DEFAULTS = { soonDays: 14, soonKm: 250, soonHours: 25 };
+var SERVICE_STATUS_ORDER = { 'Overdue': 0, 'Due soon': 1, 'Needs reading': 2, 'OK': 3, 'No interval': 4 };
+
+function svcPad(n) { return ('0' + n).slice(-2); }
+
+function svcNum(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  var s = String(v).replace(/[,\s]/g, '').replace(/(km|hrs|hr|h)$/i, '');
+  if (s === '') return null;
+  var n = Number(s);
+  return isFinite(n) ? n : null;
+}
+
+function svcYmd(v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    if (isNaN(v.getTime())) return '';
+    return v.getFullYear() + '-' + svcPad(v.getMonth() + 1) + '-' + svcPad(v.getDate());
+  }
+  var s = String(v).trim();
+  var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (m) return m[1] + '-' + svcPad(m[2]) + '-' + svcPad(m[3]);
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); // d/m/yyyy, as typed in Australia
+  if (m) return m[3] + '-' + svcPad(m[2]) + '-' + svcPad(m[1]);
+  return '';
+}
+
+function svcDayNo(ymd) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
+  if (!m) return null;
+  return Math.round(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+}
+
+function svcAddDays(ymd, days) {
+  var n = svcDayNo(ymd);
+  if (n === null) return '';
+  var d = new Date((n + Math.round(days)) * 86400000);
+  return d.getUTCFullYear() + '-' + svcPad(d.getUTCMonth() + 1) + '-' + svcPad(d.getUTCDate());
+}
+
+function svcNiceDate(ymd) {
+  var n = svcDayNo(ymd);
+  if (n === null) return ymd || '';
+  var d = new Date(n * 86400000);
+  var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return d.getUTCDate() + ' ' + months[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+}
+
+function svcFmt(n) {
+  var r = Math.round(Math.abs(n) * 10) / 10;
+  var parts = String(r).split('.');
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return parts.join('.');
+}
+
+function svcSettings(raw) {
+  raw = raw || {};
+  var out = {};
+  ['soonDays', 'soonKm', 'soonHours'].forEach(function (k) {
+    var n = svcNum(raw[k]);
+    out[k] = n !== null && n >= 0 ? n : SERVICE_DEFAULTS[k];
+  });
+  return out;
+}
+
+function svcItem(dim, left, soon, next) {
+  var state = left < 0 ? 'overdue' : (left <= soon ? 'soon' : 'ok');
+  var text;
+  if (dim === 'days') {
+    var dd = Math.abs(left) === 1 ? ' day' : ' days';
+    if (left < 0) text = 'overdue by ' + Math.abs(left) + dd + ' (was due ' + svcNiceDate(next) + ')';
+    else if (left === 0) text = 'due today';
+    else text = 'due in ' + left + dd + ' (' + svcNiceDate(next) + ')';
+  } else {
+    var unit = dim === 'km' ? ' km' : ' h';
+    if (left < 0) text = 'overdue by ' + svcFmt(left) + unit;
+    else if (left === 0) text = 'due now (at ' + svcFmt(next) + unit + ')';
+    else text = 'due in ' + svcFmt(left) + unit;
+  }
+  return { dim: dim, left: left, next: next, state: state, text: text, urgency: left / Math.max(soon, 1) };
+}
+
+// row: { intervalDays, intervalKm, intervalHours, lastDate, lastKm, lastHours, currentKm, currentHours }
+// today: 'yyyy-mm-dd'. Returns next due, what is left, status and a plain-words reason.
+function svcCompute(row, settings, today) {
+  var s = svcSettings(settings);
+  var out = { nextDate: '', nextKm: null, nextHours: null, daysLeft: null, kmLeft: null, hoursLeft: null, status: 'No interval', reason: '', items: [] };
+  var iDays = svcNum(row.intervalDays), iKm = svcNum(row.intervalKm), iHours = svcNum(row.intervalHours);
+  var tracked = false;
+  var missing = [];
+  if (iDays !== null && iDays > 0) {
+    tracked = true;
+    var last = svcYmd(row.lastDate);
+    if (last) {
+      out.nextDate = svcAddDays(last, iDays);
+      var t = svcDayNo(svcYmd(today));
+      if (t !== null) {
+        out.daysLeft = svcDayNo(out.nextDate) - t;
+        out.items.push(svcItem('days', out.daysLeft, s.soonDays, out.nextDate));
+      }
+    } else missing.push('last service date');
+  }
+  [['km', iKm, 'lastKm', 'currentKm', 'nextKm', 'kmLeft', s.soonKm, 'km'],
+   ['hours', iHours, 'lastHours', 'currentHours', 'nextHours', 'hoursLeft', s.soonHours, 'hours']].forEach(function (d) {
+    if (d[1] === null || d[1] <= 0) return;
+    tracked = true;
+    var lastVal = svcNum(row[d[2]]);
+    if (lastVal === null) { missing.push('last service ' + d[7]); return; }
+    out[d[4]] = Math.round((lastVal + d[1]) * 10) / 10;
+    var cur = svcNum(row[d[3]]);
+    if (cur === null) { missing.push('current ' + d[7]); return; }
+    out[d[5]] = Math.round((out[d[4]] - cur) * 10) / 10;
+    out.items.push(svcItem(d[0], out[d[5]], d[6], out[d[4]]));
+  });
+  if (!tracked) return out;
+  if (!out.items.length) {
+    out.status = 'Needs reading';
+    out.reason = 'Enter the ' + missing.join(' and ');
+    return out;
+  }
+  out.items.sort(function (a, b) { return a.urgency - b.urgency; });
+  var worst = out.items.some(function (i) { return i.state === 'overdue'; }) ? 'Overdue'
+    : (out.items.some(function (i) { return i.state === 'soon'; }) ? 'Due soon' : 'OK');
+  out.status = worst;
+  var flagged = out.items.filter(function (i) { return i.state !== 'ok'; });
+  out.reason = (flagged.length ? flagged : [out.items[0]]).map(function (i) { return i.text; }).join('; ');
+  return out;
+}
+
+function svcMessage(row, result) {
+  var who = String(row.assetName || row.assetId || '').trim();
+  if (row.assetId && who !== String(row.assetId)) who += ' (' + row.assetId + ')';
+  return who + ': ' + (row.serviceType || 'Service') + ' ' + result.reason;
+}
+// ==== SERVICE-DUE SHARED END ====
+
 // Version 5: the sync key is required. Returns null when the key is right, else an error object.
 function keyProblem(provided) {
   var expected = PropertiesService.getScriptProperties().getProperty('KINAGIN_TOKEN');
@@ -246,6 +717,7 @@ function doPost(e) {
       }
     }
 
+    if (type === 'fuel' && !data.assetId && data.equipment) data.assetId = assetIdForName(ss, data.equipment);
     var valuesByHeader = buildValueMap(data, type);
     var row = headers.map(function (h) {
       return cellSafe(valuesByHeader[h] !== undefined ? valuesByHeader[h] : '');
@@ -264,7 +736,14 @@ function doPost(e) {
     if (backup.signature && String(backup.signature).length > 200) backup.signature = '[signature stored on the form sheet]';
     fullSheet.appendRow([data.timestamp || new Date().toISOString(), type, JSON.stringify(backup)]);
 
-    return jsonOut({ status: 'ok', sheet: sheetName, id: data.id, version: SCRIPT_VERSION });
+    // The record is already saved; a problem with the schedule must not make the phone resend it.
+    var service = null;
+    if (type === 'fuel' || type === 'service') {
+      try { service = updateScheduleFromRecord(ss, type, data); } catch (svcErr) { service = { error: String(svcErr) }; }
+    }
+    var reply = { status: 'ok', sheet: sheetName, id: data.id, version: SCRIPT_VERSION };
+    if (service) reply.service = service;
+    return jsonOut(reply);
   } catch (err) {
     return jsonOut({ status: 'error', message: err.toString() });
   } finally {
@@ -487,6 +966,9 @@ function getHeadersForType(type) {
     case 'training':
       base = ['Timestamp', 'Date', 'Trainee', 'Topic', 'Trainer / Provider', 'Expiry', 'Certificate No.', 'Competency Checked', 'Notes'];
       break;
+    case 'service':
+      base = ['Timestamp', 'Date', 'Asset ID', 'Asset', 'Service Type', 'Odometer (km)', 'Engine Hours', 'Work Done', 'Parts Used', 'Done By', 'Cost ($)', 'Photo', 'Notes'];
+      break;
     case 'visitor':
       base = ['Timestamp', 'Date', 'Visitor', 'Company', 'Purpose', 'Time In', 'Time Out', 'Health Declaration', 'Hygiene Briefing', 'Host', 'Notes'];
       break;
@@ -498,6 +980,7 @@ function getHeadersForType(type) {
       return ['Timestamp', 'Type', 'Data'].concat(COMMON_TAIL);
   }
   (V5_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
+  (V6_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   if (V5_NEW_TYPES.indexOf(type) !== -1 && base.indexOf('Notes') === -1) base.push('Notes');
   var tail = COMMON_TAIL.filter(function (h) { return base.indexOf(h) === -1; });
   return base.concat(tail, lockedType(type) ? ['Authorised By'] : []);
@@ -578,6 +1061,13 @@ function buildValueMap(data, type) {
         'Meter Gap (L)': d('meterGap')
       });
       break;
+    case 'service':
+      add({
+        'Asset ID': d('assetId'), 'Asset': d('assetName'), 'Service Type': d('serviceType'),
+        'Odometer (km)': d('odometer'), 'Engine Hours': d('engineHours'), 'Work Done': d('workDone'),
+        'Parts Used': d('parts'), 'Done By': d('doneBy'), 'Cost ($)': d('cost'), 'Photo': d('photo')
+      });
+      break;
     case 'chemical':
       add({
         'Movement': d('movement'), 'Product': d('product'), 'APVMA No.': d('apvma'), 'Batch': d('batch'),
@@ -625,6 +1115,7 @@ function buildValueMap(data, type) {
       if (V5_NEW_TYPES.indexOf(type) === -1) add({ 'Type': type, 'Data': JSON.stringify(data) });
   }
   (V5_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
+  (V6_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   return map;
 }
 
@@ -661,9 +1152,18 @@ function doGet(e) {
         var empSs = SpreadsheetApp.getActiveSpreadsheet();
         result = { status: 'ok', version: SCRIPT_VERSION, employees: readEmployees(empSs) };
       }
+    } else if (params.action === 'assets' || params.action === 'schedule') {
+      var badAssetKey = keyProblem(params.token);
+      if (badAssetKey) {
+        result = badAssetKey;
+      } else {
+        var assetSs = SpreadsheetApp.getActiveSpreadsheet();
+        result = { status: 'ok', version: SCRIPT_VERSION, today: todayYmd(), assets: readAssets(assetSs),
+          schedule: readSchedule(assetSs), settings: readServiceSettings(assetSs) };
+      }
     } else if (params.ping) {
       // Open on purpose (no data): lets a phone check the address and the script version.
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true };
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (keyProblem(params.token)) {
