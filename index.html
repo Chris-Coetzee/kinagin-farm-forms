@@ -1603,7 +1603,8 @@
     // Built-in list used until the Assets tab has been downloaded (and if it never is).
     // Generated from Assets_import.csv (register 30 Nov 2026): the vehicles that were on the old fuel list,
     // minus Scrap Yard / Stolen. [id, name, group, meter, rego].
-    // Dec 2026: added the excavators EX1-EX3 and H5 (Hitachi ZAXIS 240, back in service), which were never on the old fuel list. Names = the old fuel names, so they also
+    // Dec 2026: added the excavators EX1, EX2 and H5 (Hitachi ZAXIS 240, back in service), which were never on the old fuel list.
+    // EX3 (Kato HD-1250SEV) is left out: confirmed scrapped by owner 9 Dec 2026. Names = the old fuel names, so they also
     // map older text-only fuel records to an asset.
     const FALLBACK_ASSETS = [
       ["v1", "2022 GREAT WALL CANNON", "Utes & cars", "km", "423FY9"],
@@ -1646,7 +1647,6 @@
       ["DT2", "Komatsu Dump Truck HD200 No. 3", "Heavy machinery", "hours", ""],
       ["EX1", "Sumitomo SH80BS-6A Hydraulic 8T", "Heavy machinery", "hours", ""],
       ["EX2", "LiuGong Hydraulic Excavator 930E", "Heavy machinery", "hours", ""],
-      ["EX3", "Kato HD-1250SEV 30T Crawler Excacavator", "Heavy machinery", "hours", ""],
       ["H5", "Hitachi ZAXIS 240 Excavator", "Heavy machinery", "hours", ""],
       ["MG1", "Caterpillar 12G Grader", "Heavy machinery", "hours", ""],
       ["MG2", "Grader 2153", "Heavy machinery", "hours", ""],
