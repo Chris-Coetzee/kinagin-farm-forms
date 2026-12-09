@@ -61,7 +61,7 @@ The **Chemicals** tab lists the products on the Spray form's dropdown. The Apps 
 A blank WHP (and no crop value) means "check the label": the worker types it in. Picking **Custom** on the form opens every field for typing. Until a phone has downloaded the tab it uses the built-in list in `index.html` (`FALLBACK_CHEMICALS`, kept identical to `SEED_CHEMICALS` by `tests/chemicals.test.js`). The list needs the sync key, like Employees and Assets.
 
 ## Servicing: assets, service schedule and due warnings
-Three tabs in the Sheet drive this. The Apps Script creates any that are missing (or run **Kinagin → Set up servicing tabs**, which appears in the Sheet menu after a reload, or `setupServicingTabs` from the editor).
+Four tabs in the Sheet drive this (Assets, Service Schedule, Service Settings and, from script version 8, Current Readings). The Apps Script creates any that are missing (or run **Kinagin → Set up servicing tabs**, which appears in the Sheet menu after a reload, or `setupServicingTabs` from the editor).
 
 **Assets** – the master list, taken from the asset register (`Seth_Asset_Register`). One heading row, then one row per asset. Columns are found by their heading, so the order can change and extra columns are ignored. That keeps it simple for a daily job that overwrites the whole tab.
 
@@ -79,14 +79,29 @@ Three tabs in the Sheet drive this. The Apps Script creates any that are missing
 **Service Schedule** – one row per asset and service type (e.g. "General service", "Engine oil & filter", "500 h service").
 - `Interval Days`, `Interval km`, `Interval Hours`: fill in any combination. **Whichever comes first** sets the status. Blank intervals = "No interval" (not tracked yet).
 - `Last Service Date / km / Hours`: set by hand, and reset automatically by a Machinery Service record for that row (an older service never replaces a newer one).
-- `Current km / Current Hours`: edit by hand any time; also updated from the latest refuel or service reading (a lower reading is never written over a higher one). `Reading Date` and `Reading Source` say where it came from.
+- `Current km / Current Hours`, `Reading Date`, `Reading Source`: **filled in from the Current Readings tab** (below). Type readings there, not here. A km or hours typed here is moved to Current Readings.
 - `Next Due Date / km / Hours`, `Days / km / Hours Left`, `Status` (OK, Due soon, Overdue, Needs reading, No interval) and `Due Reason` are **worked out by the script** – after each fuel or service record, whenever the tab is edited by hand, and from **Kinagin → Recalculate service schedule**. Don't type in those columns.
 - `Notes`: free text (the import puts conflicts from the old maintenance record here).
+
+**Current Readings** (script version 8) – one row per asset in the Assets tab (all of them, including Scrap Yard / Stolen), so there is one place to type a km or hours reading.
+
+| Columns | Who fills them in |
+|---|---|
+| Asset ID, Name, Type, Rego, Register Status, Reads In | Copied from the Assets tab by the script. New assets get a row (on every fuel/service record, when the Sheet is opened, when Assets is edited by hand, and from the Kinagin menu). |
+| **Enter km, Enter Hours, Date of Reading, Source / Note, Ignore Form Readings Up To** (yellow) | **You.** Type the km or hours; the date fills in with today (change it if the reading is older). *Ignore Form Readings Up To* is an optional date: fuel/service form readings on or before it are ignored (test entries, or a replaced meter). |
+| Form km, Form km Date, Form Hours, Form Hours Date, Form Entered By, Form Check | The script, from every Diesel & Petrol (and Machinery Service) record. A reading **lower** than the current one never replaces it: it is ignored and listed in *Form Check*. |
+| Current km, Current Hours, Current Reading Date, Current Source, Reading Check (green) | Worked out: the **newest** of typed and form readings (the higher one if they are the same day, or if the form reading is newer but lower than what you typed). *Reading Check* warns when a typed reading disagrees with a form reading. |
+
+The Service Schedule, the phones (the "Last known" line and the lower-reading question on the fuel form) and the Services due report all use *Current km / Current Hours*. If a meter is replaced, type the new reading with a later date: your newer reading wins, and later refuels carry on from it. **Kinagin → Rebuild readings from fuel records** re-reads every fuel/service record (oldest first) and rebuilds the Form columns; typed columns are never touched, and fuel rows with "test" in the Notes are skipped. `?action=assets` also returns `readings`, and `?ping=1` shows `readings:true`.
+
+**"Other" fuel records and notes (Dec 2026).** Some older Diesel & Petrol records were saved as vehicle *Other* with the machine in Notes. A note **"Buggy N"** (or "Bungy N") means **Kubota ATV No N = asset A*N*** (owner: Buggy 2 = A2, Buggy 3 = A3). The fuel handler and **Rebuild readings from fuel records** apply this (`NOTES_ASSET_ALIASES`), so a rebuild keeps it. A note **"Irrigation"** is left unassigned: it can be any of the dam pumps or the JCB river pump. A bare number in the old *Hours/Odo* column goes to km or hours by the asset's meter.
+
+**Pumps not in the register.** The diesel pumps at Dam 1, Dam 3 and Dam 6 and the JCB river pump are not in the asset register. They are built into the app and script as fuel-form choices under **Irrigation pumps**, with IDs `DAM1`, `DAM3`, `DAM6`, `RVP1` (hours), and have Current Readings rows. If they are added to the Assets tab later with the same IDs, the built-in copies step aside.
 
 **Service Settings** – the "Due soon" window: 14 days, 250 km, 25 hours by default. Change the numbers in the `Value` column.
 
 **On the phone**
-- The app downloads Assets + Service Schedule with `GET <web app url>?action=assets&token=…` (same sync key as the employee list) and keeps them for offline use. Until the first download it uses a small built-in list (the vehicles from the old fuel list, with their asset IDs and meters).
+- The app downloads Assets + Service Schedule + Current Readings with `GET <web app url>?action=assets&token=…` (same sync key as the employee list) and keeps them for offline use. Until the first download it uses a small built-in list (the vehicles from the old fuel list, with their asset IDs and meters).
 - **Diesel & Petrol:** the vehicle list is built from Assets (Selectable + Uses Fuel), grouped by Group, plus Chipper Yellow, Chipper Grinder, Whipper Snippers/ Chainsaws and Other. The two MF5711SL tractors (T8/T9) are told apart by rego. Picking an asset makes its km or hours required and shows the last known reading. On save, a reading lower than the last known one asks "Save anyway?", and any service due or overdue for that machine is shown in a warning box, e.g. "2018 TOYOTA HILUX (v3): Engine oil & filter due in 120 km". The record stores the asset ID, the display name, the warning text and whether the reading was lower (new columns at the end of the Diesel & Petrol tab). Records from older phones that only have a vehicle name are matched to an asset where the name is clear.
 - **Machinery Service:** pick the machine, the service type (its schedule rows, or Other), date, km/hours (required by meter), work done, parts, done by (required), cost, notes and an optional photo. Saved to the **Service Records** tab; it resets the Last Service of that schedule row (a new service type adds a row). Open to everyone, no PIN, like Maintenance & Cleaning.
 - **Report page → Services due:** a printable list of everything Overdue or Due soon (also `report.html?view=services`). Opened offline it uses the copy saved in that browser.
@@ -139,6 +154,12 @@ The Web App URL is public (it is in `config.json`), so the Sheet only accepts re
 3. Use it like a normal app. It works offline after the first load; records wait on the phone and are sent when there is signal.
 
 ## Changelog
+
+### Current Readings (cache `kinagin-v19`, Apps Script version 8)
+- New **Current Readings** tab: every asset in one list with *Enter km / Enter Hours*; every fuel/service form reading updates the asset's *Form* columns (lower readings are ignored and flagged); *Current km / Hours* = the newest of the two and feeds the Service Schedule, the phones and the report. Kinagin menu: **Set up Current Readings tab**, **Rebuild readings from fuel records**. See "Current Readings" above.
+- **Redeploy the Apps Script:** Extensions → Apps Script, replace all the code with the new `GoogleAppsScript.js`, Save, **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**. Reload the Sheet; the Kinagin menu gets the two new items. `?ping=1` should say `"version":8` and `"readings":true`.
+- Phones: close the app fully and reopen with signal so `kinagin-v19` loads.
+- Tests: `node tests/readings.test.js` (plus the existing `apps-script` and `chemicals` tests).
 
 ### Servicing (form version `FSQ5-2026.12c`, cache `kinagin-v17`, Apps Script version 6)
 - Assets, Service Schedule and Service Settings tabs; `?action=assets` / `?action=schedule`; new Machinery Service form (Service Records tab); fuel list from the asset register with required km/hours, low-reading check and service due warnings; Services due on the report page. See "Servicing" above.

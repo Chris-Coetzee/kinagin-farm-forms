@@ -3763,6 +3763,25 @@
       return null;
     }
 
+    // Diesel pumps the owner named that are not in the asset register (Dec 2026). Shown on the fuel form under
+    // "Irrigation pumps" as their own choices, with an hours reading, so their readings land in Current Readings.
+    // If the Assets tab later gets an asset with the same ID, that one is used instead.
+    const FUEL_EXTRA_PUMPS = [
+      { id: 'DAM1', name: 'Dam 1 Diesel Pump' },
+      { id: 'DAM3', name: 'Dam 3 Diesel Pump' },
+      { id: 'DAM6', name: 'Dam 6 Diesel Pump' },
+      { id: 'RVP1', name: 'JCB River Pump' }
+    ].map(function (p) {
+      return { id: p.id, name: p.name, group: 'Irrigation pumps', meter: 'hours', rego: '', status: 'Active', selectable: 'Y', usesFuel: 'Y', trackService: 'Y', extra: true };
+    });
+
+    function getFuelAssets() {
+      const assets = getAssets().filter(function (a) { return SVC.isSelectable(a) && SVC.yes(a.usesFuel === undefined ? 'Y' : a.usesFuel); });
+      const have = {};
+      getAssets().forEach(function (a) { have[String(a.id).toLowerCase()] = true; });
+      return assets.concat(FUEL_EXTRA_PUMPS.filter(function (p) { return !have[p.id.toLowerCase()]; }));
+    }
+
     // Downloaded Assets tab when there is one, else the built-in list.
     function getAssets() {
       const cache = loadAssetCache();
@@ -3774,6 +3793,12 @@
       return cache && Array.isArray(cache.schedule) ? cache.schedule : [];
     }
 
+    // Current Readings tab (typed + latest form reading per asset), downloaded with the assets.
+    function getReadings() {
+      const cache = loadAssetCache();
+      return cache && Array.isArray(cache.readings) ? cache.readings : [];
+    }
+
     function getServiceSettings() {
       const cache = loadAssetCache();
       return SVC.settings(cache && cache.settings);
@@ -3782,7 +3807,8 @@
     function findAsset(id) {
       const key = String(id || '').toLowerCase();
       return getAssets().filter(function (a) { return String(a.id).toLowerCase() === key; })[0] ||
-        FALLBACK_ASSETS.filter(function (a) { return String(a.id).toLowerCase() === key; })[0] || null;
+        FALLBACK_ASSETS.filter(function (a) { return String(a.id).toLowerCase() === key; })[0] ||
+        FUEL_EXTRA_PUMPS.filter(function (a) { return String(a.id).toLowerCase() === key; })[0] || null;
     }
 
     // Older records only have the vehicle name: find its asset where the name is clear.
@@ -3817,7 +3843,7 @@
       const select = document.getElementById('fuelVehicle');
       if (!select) return;
       const previous = select.value;
-      const assets = getAssets().filter(function (a) { return SVC.isSelectable(a) && SVC.yes(a.usesFuel === undefined ? 'Y' : a.usesFuel); });
+      const assets = getFuelAssets();
       select.innerHTML = '<option value="">Select vehicle or machine</option>' + groupedAssetOptions(assets) +
         '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
         '<option value="Other">Other</option></optgroup>';
@@ -3852,7 +3878,7 @@
       hoursBox.style.display = asset && needKm ? 'none' : '';
       if (note) {
         if (!asset) { note.textContent = ''; return; }
-        const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords());
+        const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords(), getReadings());
         const val = needKm ? last.km : (needHours ? last.hours : null);
         note.textContent = val === null ? (needKm || needHours ? 'No earlier reading for this ' + (needKm ? 'odometer' : 'hour meter') + ' yet.' : '')
           : 'Last known: ' + SVC.fmt(val) + (needKm ? ' km' : ' h') + (last[(needKm ? 'km' : 'hours') + 'From'] ? ' (' + last[(needKm ? 'km' : 'hours') + 'From'] + ')' : '') + '.';
@@ -3872,7 +3898,7 @@
     // Returns null when fine, else { last, unit, from } for a reading below the last known one.
     function lowerReading(asset, km, hours) {
       if (!asset) return null;
-      const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords());
+      const last = SVC.latestReadings(asset.id, getSchedule(), loadRecords(), getReadings());
       const k = SVC.num(km), h = SVC.num(hours);
       if (k !== null && last.km !== null && k < last.km) return { value: k, last: last.km, unit: 'km', from: last.kmFrom };
       if (h !== null && last.hours !== null && h < last.hours) return { value: h, last: last.hours, unit: 'h', from: last.hoursFrom };
@@ -3948,7 +3974,7 @@
               rego: String(a.rego || ''), status: String(a.status || ''), selectable: String(a.selectable || ''),
               usesFuel: String(a.usesFuel || ''), trackService: String(a.trackService || '') };
           });
-          const save = { url: url, assets: assets, schedule: Array.isArray(data.schedule) ? data.schedule : [], settings: data.settings || {}, fetchedAt: Date.now() };
+          const save = { url: url, assets: assets, schedule: Array.isArray(data.schedule) ? data.schedule : [], settings: data.settings || {}, readings: Array.isArray(data.readings) ? data.readings : [], fetchedAt: Date.now() };
           try { localStorage.setItem(ASSETS_KEY, JSON.stringify(save)); } catch (e) {}
           fillFuelVehicles();
           fillServiceAssets();

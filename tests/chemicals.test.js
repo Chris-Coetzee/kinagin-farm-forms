@@ -55,7 +55,7 @@ function load() {
 
 const t = load();
 t.props.KINAGIN_TOKEN = 'secret-1';
-check('script version 7', t.sandbox.SCRIPT_VERSION === 7);
+check('script version 8', t.sandbox.SCRIPT_VERSION === 8);
 check('ping reports chemicals:true', t.get({ ping: '1' }).chemicals === true);
 check('chemicals need the sync key', t.get({ action: 'chemicals' }).status === 'error');
 let r = t.get({ action: 'chemicals', token: 'secret-1' });

@@ -1934,7 +1934,7 @@
       setLoading('Loading the service schedule from the Google Sheet…');
       return jsonp(assetsUrl(url), 20000).then(function (data) {
         if (data && data.status === 'ok' && Array.isArray(data.schedule)) {
-          try { localStorage.setItem(ASSETS_KEY, JSON.stringify({ url: url, assets: data.assets || [], schedule: data.schedule, settings: data.settings || {}, fetchedAt: Date.now() })); } catch (e) {}
+          try { localStorage.setItem(ASSETS_KEY, JSON.stringify({ url: url, assets: data.assets || [], schedule: data.schedule, settings: data.settings || {}, readings: data.readings || [], fetchedAt: Date.now() })); } catch (e) {}
           showServicesDue(data, 'Google Sheet (Service Schedule tab)', 'sheet');
         } else if (data && (data.code === 'key' || data.code === 'nokey')) {
           fallback(data.message + ' Enter the farm sync key above and try again.');

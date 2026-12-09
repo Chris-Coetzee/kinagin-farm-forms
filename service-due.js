@@ -165,9 +165,10 @@
     return st === '' || st === 'active' || st === 'under repair';
   }
 
-  // Highest km / hours known for an asset: the schedule's current reading, or a newer reading
+  // Highest km / hours known for an asset: the schedule's current reading, the Current Readings tab, or a newer reading
   // from a fuel or service record on this phone (also ones not synced yet).
-  function latestReadings(assetId, schedule, records) {
+  // readings (optional) = the Current Readings tab: [{ assetId, km, hours, date, source }]
+  function latestReadings(assetId, schedule, records, readings) {
     var id = String(assetId || '').toLowerCase();
     var best = { km: null, hours: null, kmFrom: '', hoursFrom: '' };
     function take(kind, value, from) {
@@ -179,6 +180,12 @@
       if (String(r.assetId || '').toLowerCase() !== id) return;
       take('km', r.currentKm, r.readingSource ? r.readingSource + (r.readingDate ? ' ' + svcNiceDate(svcYmd(r.readingDate)) : '') : 'Service Schedule');
       take('hours', r.currentHours, r.readingSource ? r.readingSource + (r.readingDate ? ' ' + svcNiceDate(svcYmd(r.readingDate)) : '') : 'Service Schedule');
+    });
+    (readings || []).forEach(function (r) {
+      if (String(r.assetId || '').toLowerCase() !== id) return;
+      var from = (r.source || 'Current Readings') + (r.date ? ' ' + svcNiceDate(svcYmd(r.date)) : '');
+      take('km', r.km, from);
+      take('hours', r.hours, from);
     });
     (records || []).forEach(function (rec) {
       if ((rec.type !== 'fuel' && rec.type !== 'service') || String(rec.assetId || '').toLowerCase() !== id) return;
