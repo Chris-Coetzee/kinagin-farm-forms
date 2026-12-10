@@ -68,7 +68,7 @@ function load() {
 
 // ---- sync key is required ----
 let t = load();
-check('version 9', t.sandbox.SCRIPT_VERSION === 9);
+check('version 10', t.sandbox.SCRIPT_VERSION === 10);
 check('ping is open and says a key is required', t.get({ ping: '1' }).tokenRequired === true && t.get({ ping: '1' }).keyConfigured === false);
 check('no KINAGIN_TOKEN: POST refused with code nokey', t.post({ type: 'visitor', id: 1, token: 'x' }).code === 'nokey');
 check('no KINAGIN_TOKEN: data GET refused', t.get({ type: 'visitor' }).code === 'nokey');

@@ -88,11 +88,18 @@
  *  - Odometer, Engine Hours, Opening/Closing Total and Litres are stored as plain numbers: letters such as
  *    "km" or "hrs" are stripped (a note is added to the record's Notes when something was removed).
  *
+ * Version 10 (diesel trailer):
+ *  - The fuel form's "Filled from" gets "Diesel trailer – fill the trailer from the bowser" (a bowser meter record, so
+ *    the opening auto-fill applies) and "From the diesel trailer (into a machine)" (no bowser meter).
+ *  - 'Diesel & Petrol' gets 'Diesel Trailer', 'Destination Machine', 'Destination Asset ID' and 'Machine Meter' columns
+ *    at the end. 'Machine Meter' says 'No meter installed' when the reading was skipped.
+ *  - A mismatched diesel opening is saved without a pop-up; it is flagged in 'Opening Check'.
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 9;
+var SCRIPT_VERSION = 10;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -277,6 +284,10 @@ var V7_FIELDS = {
 // Version 9: was the diesel Opening Total the last Closing Total? (see the Version 9 notes)
 var V9_FIELDS = {
   fuel: [['Opening Check', 'openingCheck']]
+};
+// Diesel trailer: which machine the diesel is going to, and whether that machine has a meter.
+var V9B_FIELDS = {
+  fuel: [['Diesel Trailer', 'dieselTrailer'], ['Destination Machine', 'destinationMachine'], ['Destination Asset ID', 'destinationAssetId'], ['Machine Meter', 'machineMeter']]
 };
 
 // ---- Version 7: spray product list (Chemicals tab) ----
@@ -1295,6 +1306,12 @@ function svcMessage(row, result) {
 
 var FUEL_SHEET_NAME = 'Diesel & Petrol';
 var OPENING_CHECK_HEADING = 'Opening Check';
+// "Filled from" values that go through the diesel pump (bowser) meter: the farm bowser itself, and filling the diesel trailer from it.
+var TRAILER_FILL_SOURCE = 'Diesel trailer – fill the trailer from the bowser';
+function bowserMeterSource(from) {
+  var f = String(from || '').trim();
+  return f === 'Farm bowser' || f === TRAILER_FILL_SOURCE;
+}
 var FUEL_MAX_LITRES = 1500; // keep in step with FUEL_MAX_LITRES in index.html
 
 /**
@@ -1357,7 +1374,7 @@ function readDieselBowserRows(sheet, maxRows) {
   for (var i = 0; i < n; i++) {
     if (String(ty[i][0] || '').trim().toLowerCase() !== 'diesel') continue;
     var from = fr ? String(fr[i][0] || '').trim() : '';
-    if (from && from !== 'Farm bowser') continue;
+    if (from && !bowserMeterSource(from)) continue;
     var closing = svcNum(cl[i][0]), opening = svcNum(op[i][0]);
     if (closing === null) continue;
     if (nt && /\btest\b/i.test(String(nt[i][0] || ''))) continue;
@@ -1419,7 +1436,7 @@ function openingCheckText(opening, last, suspect, auto) {
 
 /** For a record that arrives without a check (older phone app): compare with the newest diesel closing saved BEFORE it. */
 function sheetOpeningCheck(sheet, headers, data) {
-  if (String(data.fuelType || '').toLowerCase() !== 'diesel' || data.fillSource !== 'Farm bowser') return '';
+  if (String(data.fuelType || '').toLowerCase() !== 'diesel' || !bowserMeterSource(data.fillSource)) return '';
   var opening = svcNum(data.openingTotal);
   if (opening === null) return '';
   var rows = readDieselBowserRows(sheet, 400).rows;
@@ -1867,6 +1884,7 @@ function getHeadersForType(type) {
   (V6_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   (V7_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   (V9_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
+  (V9B_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   if (V5_NEW_TYPES.indexOf(type) !== -1 && base.indexOf('Notes') === -1) base.push('Notes');
   var tail = COMMON_TAIL.filter(function (h) { return base.indexOf(h) === -1; });
   return base.concat(tail, lockedType(type) ? ['Authorised By'] : []);
@@ -2004,6 +2022,7 @@ function buildValueMap(data, type) {
   (V6_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   (V7_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   (V9_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
+  (V9B_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   return map;
 }
 

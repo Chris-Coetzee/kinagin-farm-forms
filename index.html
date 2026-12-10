@@ -898,21 +898,29 @@
       <form onsubmit="return saveForm(event, 'fuel')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Fuel Type</label>
-          <select name="fuelType" required onchange="fuelSourceChanged()">
+          <select name="fuelType" required onchange="fuelTypeChanged()">
             <option value="Diesel">Diesel</option>
             <option value="Petrol">Petrol</option>
           </select>
         </div>
-        <div class="field"><label>Vehicle or machine</label>
+        <div class="field" id="fuelVehicleBox"><label>Vehicle or machine</label>
           <select name="vehiclePick" id="fuelVehicle" required onchange="fuelVehicleChanged()"></select>
           <p class="note">List from the asset register. Not on the list? Choose Other and say what it was in Notes.</p>
         </div>
         <div class="field"><label>Filled from</label>
           <select name="fillSource" id="fuelSource" required onchange="fuelSourceChanged()">
             <option>Farm bowser</option>
+            <option value="Diesel trailer – fill the trailer from the bowser">Diesel trailer – fill the trailer from the bowser</option>
+            <option value="From the diesel trailer (into a machine)">From the diesel trailer (into a machine)</option>
             <option>Jerry can / drum</option>
             <option>Service station</option>
           </select>
+          <p class="note" id="fuelSourceNote" style="display:none;"></p>
+        </div>
+        <div class="field" id="fuelDestBox" style="display:none;">
+          <label>Destination machine – the machine this diesel is going to (required)</label>
+          <select name="destPick" id="fuelDest" onchange="fuelDestChanged()"></select>
+          <p class="note">The diesel trailer is only carrying the diesel. Choose the machine that will use it. Going to more than one machine? Fill in one record for each machine.</p>
         </div>
         <div id="fuelMeterBox">
           <div class="row2">
@@ -928,6 +936,9 @@
           <div class="field" id="fuelHoursBox"><label>Engine hours (optional)</label><input type="text" id="fuelHours" name="engineHours" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
         </div>
         <p class="note" id="fuelReadingNote" style="margin:-8px 0 12px;"></p>
+        <label class="checkline" id="fuelNoMeterBox" style="display:none; margin:-6px 0 16px;">
+          <input type="checkbox" id="fuelNoMeter" name="noMeter" onchange="fuelNoMeterChanged()"> No meter installed on this machine
+        </label>
         <div class="field"><label>Filled By</label>
           <select name="operator" class="people" required></select>
         </div>
@@ -1830,7 +1841,7 @@
       document.querySelectorAll('.success').forEach(function (el) { el.style.display = 'none'; });
       setDefaultDates(view);
       restoreCompletedBy(view);
-      if (id === 'fuel') { setupFuelSignature(); fuelSourceChanged(); fillFuelVehicles(); refreshLastMeter(); }
+      if (id === 'fuel') { setupFuelSignature(); fillFuelVehicles(); fuelTypeChanged(); refreshLastMeter(); }
       if (id === 'service') fillServiceAssets();
       if (id === 'spray') updateSprayEhd();
       if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
@@ -2711,13 +2722,28 @@
       }
       if (type === 'fuel') {
         const fuelPick = form.elements['vehiclePick'];
-        if (fuelPick.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
+        if (fuelSourceKind() !== 'trailerFill' && fuelPick.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
         delete form.dataset.openingCheck;
         delete form.dataset.meterGap;
         const fuelReadingProblem = readingFormatProblem(form);
         if (fuelReadingProblem) return fuelReadingProblem;
+        const kind = fuelSourceKind();
         const fuelAsset = pickedAsset(fuelPick);
-        if (fuelAsset) {
+        if (isTrailerKind(kind)) {
+          const machine = fuelMachinePick();
+          if (!machine.value) return kind === 'trailerFill' ? 'Choose the destination machine – the machine this diesel is going to.' : 'Choose the machine the diesel went into.';
+          if (machine.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when the machine is Other: say which machine it was.';
+          const tMeter = machine.asset ? SVC.normMeter(machine.asset.meter) : 'unknown';
+          const skip = (machine.asset && tMeter === 'none') || document.getElementById('fuelNoMeter').checked;
+          if (!skip) {
+            const machineName = machine.asset ? machine.asset.name : machine.value;
+            if (tMeter === 'km') {
+              if (SVC.num(form.elements['odometer'].value) === null) return 'Enter the odometer (km) for ' + machineName + ', or tick "No meter installed on this machine".';
+            } else if (SVC.num(form.elements['engineHours'].value) === null && SVC.num(form.elements['odometer'].value) === null) {
+              return 'Enter the engine hours for ' + machineName + ', or tick "No meter installed on this machine".';
+            }
+          }
+        } else if (fuelAsset) {
           const meter = SVC.normMeter(fuelAsset.meter);
           if (meter === 'km' && SVC.num(form.elements['odometer'].value) === null) return 'Enter the odometer (km) for ' + fuelAsset.name + '.';
           if (meter === 'hours' && SVC.num(form.elements['engineHours'].value) === null) return 'Enter the engine hours for ' + fuelAsset.name + '.';
@@ -2725,7 +2751,7 @@
         const litres = parseFloat(form.elements['litres'].value);
         if (isNaN(litres) || litres <= 0) return 'Enter the litres filled.';
         if (litres > FUEL_MAX_LITRES) return 'Litres (' + litres + ') is more than ' + FUEL_MAX_LITRES + ' L. Check the number – a meter reading may have gone in the Litres box.';
-        if (form.elements['fillSource'].value === 'Farm bowser') {
+        if (usesBowserMeter(kind)) {
           const opening = parseFloat(form.elements['openingTotal'].value);
           const closing = parseFloat(form.elements['closingTotal'].value);
           if (isNaN(opening) || isNaN(closing)) return 'Enter the bowser opening and closing readings.';
@@ -2738,11 +2764,8 @@
             // Diesel: the opening should be the last diesel closing (filled in by the form). Anything else is flagged in the Sheet.
             const info = lastDieselClosing();
             const check = openingCheckFor(opening, info, fuelOpening.auto && !fuelOpening.manual);
-            if (/^Manually changed|^Last closing looked wrong/.test(check)) {
-              const gapMsg = info ? ' Last diesel closing reading: ' + info.closing + (info.suspect ? ' (that record looks wrong)' : '') + '. This opening reading: ' + opening + '.' : '';
-              if (!confirm('The opening reading is not the same as the last closing reading.' + gapMsg + ' It will be marked for Chris to check in the Sheet. Save anyway?')) return 'cancel';
-              if (info && !info.suspect) form.dataset.meterGap = String(Math.round((opening - info.closing) * 10) / 10);
-            }
+            // No pop-up (owner, 10 Dec 2026): a mismatched opening is saved and flagged in the Sheet's Opening Check column / report.
+            if (/^Manually changed/.test(check) && info && !info.suspect) form.dataset.meterGap = String(Math.round((opening - info.closing) * 10) / 10);
             form.dataset.openingCheck = check;
           } else {
             const last = lastBowserClosing(form.elements['fuelType'].value);
@@ -2755,9 +2778,10 @@
         }
         if (!fuelSignatureHasInk()) return 'Please sign before saving.';
         delete form.dataset.readingLower;
-        const low = lowerReading(fuelAsset, form.elements['odometer'].value, form.elements['engineHours'].value);
+        const lowAsset = isTrailerKind(kind) ? fuelMachinePick().asset : fuelAsset;
+        const low = lowerReading(lowAsset, form.elements['odometer'].value, form.elements['engineHours'].value);
         if (low) {
-          if (!confirm('This reading (' + SVC.fmt(low.value) + ' ' + low.unit + ') is LOWER than the last known reading for ' + fuelAsset.name + ': ' +
+          if (!confirm('This reading (' + SVC.fmt(low.value) + ' ' + low.unit + ') is LOWER than the last known reading for ' + lowAsset.name + ': ' +
             SVC.fmt(low.last) + ' ' + low.unit + (low.from ? ' (' + low.from + ')' : '') + '. Check the meter. Save anyway?')) return 'cancel';
           form.dataset.readingLower = 'Yes';
         }
@@ -2865,19 +2889,43 @@
         if (record.whpOverride !== 'Yes') delete record.whpOverrideReason;
       }
       if (type === 'fuel') {
-        if (record.fillSource !== 'Farm bowser') { record.openingTotal = ''; record.closingTotal = ''; }
+        const saveKind = record.fillSource === 'Farm bowser' ? 'bowser' : record.fillSource === TRAILER_FILL ? 'trailerFill' : record.fillSource === TRAILER_OUT ? 'trailerOut' : 'other';
+        if (!usesBowserMeter(saveKind)) { record.openingTotal = ''; record.closingTotal = ''; }
         record.hours = [record.odometer ? record.odometer + ' km' : '', record.engineHours ? record.engineHours + ' h' : ''].filter(Boolean).join(' / ');
         record.meterGap = form.dataset.meterGap || '';
         delete form.dataset.meterGap;
         // Diesel from the farm bowser: was the opening the last closing? (blank for petrol, jerry cans and service stations)
-        record.openingCheck = record.fillSource === 'Farm bowser' ? (form.dataset.openingCheck || '') : '';
+        record.openingCheck = usesBowserMeter(saveKind) ? (form.dataset.openingCheck || '') : '';
         delete form.dataset.openingCheck;
         record.signature = document.getElementById('fuelSignature').toDataURL('image/jpeg', 0.6);
-        const pick = record.vehiclePick || '';
+        let pick = record.vehiclePick || '';
+        const destPick = record.destPick || '';
         delete record.vehiclePick;
-        const asset = pick.indexOf('asset:') === 0 ? findAsset(pick.slice(6)) : null;
+        delete record.destPick;
+        delete record.noMeter;
+        let asset = pick.indexOf('asset:') === 0 ? findAsset(pick.slice(6)) : null;
         record.equipment = asset ? asset.name : pick;        // display name, as before
         record.assetId = asset ? asset.id : assetIdForName(pick);
+        // Diesel trailer: the machine that gets the diesel is the record's asset, so its reading reaches Current Readings.
+        record.dieselTrailer = '';
+        record.destinationMachine = '';
+        record.destinationAssetId = '';
+        record.machineMeter = '';
+        if (isTrailerKind(saveKind)) {
+          const machineValue = saveKind === 'trailerFill' ? destPick : pick;
+          const machine = machineValue.indexOf('asset:') === 0 ? findAsset(machineValue.slice(6)) : null;
+          const machineName = machine ? machine.name : machineValue;
+          const meter = machine ? SVC.normMeter(machine.meter) : 'unknown';
+          const noMeter = document.getElementById('fuelNoMeter').checked || (!!machine && meter === 'none');
+          record.dieselTrailer = DIESEL_TRAILER.name + ' (' + DIESEL_TRAILER.id + ') – ' + (saveKind === 'trailerFill' ? 'trailer filled from the bowser' : 'diesel from the trailer into the machine');
+          record.destinationMachine = machineName;
+          record.destinationAssetId = machine ? machine.id : '';
+          record.machineMeter = noMeter ? 'No meter installed' : meter === 'km' ? 'km' : 'hours';
+          record.equipment = machineName;
+          record.assetId = machine ? machine.id : '';
+          if (noMeter) { record.odometer = ''; record.engineHours = ''; record.hours = ''; }
+          if (saveKind === 'trailerFill') record.notes = ((record.notes || '') + ' [Diesel trailer filled from the bowser for ' + machineName + ']').trim();
+        }
         record.readingLower = form.dataset.readingLower || '';
         delete form.dataset.readingLower;
         const warnings = serviceWarningsFor(record.assetId, null, record);
@@ -3771,8 +3819,79 @@
       const notes = document.getElementById('fuelNotes');
       const select = document.getElementById('fuelVehicle');
       setRequired(notes, select.value === 'Other');
-      applyMeter(pickedAsset(select), document.getElementById('fuelKmBox'), document.getElementById('fuelHoursBox'),
-        document.getElementById('fuelKm'), document.getElementById('fuelHours'), document.getElementById('fuelReadingNote'));
+      updateFuelMeterBoxes();
+    }
+
+    // ---- Diesel trailer (Dec 2026) ----
+    // "Filled from" options for the 2000 l diesel trailer (asset OM30). A trailer fill from the bowser still runs
+    // through the diesel pump meter, so the bowser opening / closing readings (and the auto-filled opening) apply.
+    const TRAILER_FILL = 'Diesel trailer – fill the trailer from the bowser';
+    const TRAILER_OUT = 'From the diesel trailer (into a machine)';
+    const DIESEL_TRAILER = { id: 'OM30', name: '2000l Diesel Trailer' };
+    function fuelSourceKind() {
+      const v = document.getElementById('fuelSource').value;
+      return v === 'Farm bowser' ? 'bowser' : v === TRAILER_FILL ? 'trailerFill' : v === TRAILER_OUT ? 'trailerOut' : 'other';
+    }
+    function usesBowserMeter(kind) { return kind === 'bowser' || kind === 'trailerFill'; }
+    function isTrailerKind(kind) { return kind === 'trailerFill' || kind === 'trailerOut'; }
+
+    function fuelDestChanged() { updateFuelMeterBoxes(); }
+    function fuelNoMeterChanged() { updateFuelMeterBoxes(); }
+
+    // The machine that gets the diesel: the destination machine for a trailer fill, else the vehicle picked.
+    function fuelMachinePick() {
+      const kind = fuelSourceKind();
+      const sel = kind === 'trailerFill' ? document.getElementById('fuelDest') : document.getElementById('fuelVehicle');
+      return { value: sel ? sel.value : '', asset: sel ? pickedAsset(sel) : null };
+    }
+
+    // km / hours boxes follow the machine that gets the diesel. For trailer records the reading is compulsory
+    // (hours, or km for a road vehicle) unless the machine has no meter.
+    function updateFuelMeterBoxes() {
+      const kind = fuelSourceKind();
+      const trailer = isTrailerKind(kind);
+      const pick = fuelMachinePick();
+      const asset = pick.asset;
+      const kmBox = document.getElementById('fuelKmBox'), hoursBox = document.getElementById('fuelHoursBox');
+      const km = document.getElementById('fuelKm'), hours = document.getElementById('fuelHours');
+      const note = document.getElementById('fuelReadingNote');
+      const noMeterBox = document.getElementById('fuelNoMeterBox'), noMeter = document.getElementById('fuelNoMeter');
+      const destBox = document.getElementById('fuelDestBox');
+      destBox.style.display = kind === 'trailerFill' ? '' : 'none';
+      setRequired(document.getElementById('fuelDest'), kind === 'trailerFill');
+      // A trailer fill asks for the destination machine instead of the vehicle.
+      document.getElementById('fuelVehicleBox').style.display = kind === 'trailerFill' ? 'none' : '';
+      setRequired(document.getElementById('fuelVehicle'), kind !== 'trailerFill');
+      if (!trailer && noMeter.checked) noMeter.checked = false;
+
+      if (!trailer) {
+        noMeterBox.style.display = 'none';
+        applyMeter(asset, kmBox, hoursBox, km, hours, note);
+        return;
+      }
+      const meter = asset ? SVC.normMeter(asset.meter) : (pick.value ? 'unknown' : 'none');
+      const listedNone = !!asset && meter === 'none';
+      // The tick box is only offered when the register does not already say the machine has no meter.
+      noMeterBox.style.display = listedNone ? 'none' : '';
+      const skip = listedNone || noMeter.checked;
+      const needKm = !skip && meter === 'km';
+      const needHours = !skip && (meter === 'hours' || meter === 'unknown');
+      setRequired(km, needKm);
+      setRequired(hours, needHours);
+      km.disabled = skip; hours.disabled = skip;
+      if (skip) { km.value = ''; hours.value = ''; }
+      kmBox.style.display = meter === 'hours' || meter === 'unknown' ? 'none' : '';
+      hoursBox.style.display = meter === 'km' ? 'none' : '';
+      kmBox.querySelector('label').textContent = needKm ? 'Odometer, km (required)' : 'Odometer, km';
+      hoursBox.querySelector('label').textContent = needHours ? 'Engine hours (required)' : 'Engine hours';
+      if (listedNone) note.textContent = 'This machine has no meter in the asset register, so no reading is needed.';
+      else if (noMeter.checked) note.textContent = 'No meter installed: the reading is skipped and recorded as "No meter installed" for Chris.';
+      else if (!asset && !pick.value) note.textContent = 'Choose the machine first.';
+      else {
+        const last = asset ? SVC.latestReadings(asset.id, getSchedule(), loadRecords(), getReadings()) : null;
+        const val = last ? (needKm ? last.km : last.hours) : null;
+        note.textContent = 'Required for diesel trailer records. ' + (val === null || val === undefined ? '' : 'Last known: ' + SVC.fmt(val) + (needKm ? ' km' : ' h') + '.');
+      }
     }
 
     // ---- Servicing (Dec 2026): assets from the register, service schedule, due warnings ----
@@ -3875,6 +3994,14 @@
         '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
         '<option value="Other">Other</option></optgroup>';
       if (previous && Array.prototype.some.call(select.options, function (o) { return o.value === previous; })) select.value = previous;
+      const dest = document.getElementById('fuelDest');
+      if (dest) {
+        const prevDest = dest.value;
+        dest.innerHTML = '<option value="">Select the machine</option>' + groupedAssetOptions(assets) +
+          '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
+          '<option value="Other">Other</option></optgroup>';
+        if (prevDest && Array.prototype.some.call(dest.options, function (o) { return o.value === prevDest; })) dest.value = prevDest;
+      }
       fuelVehicleChanged();
     }
 
@@ -4047,11 +4174,28 @@
       }
     }
 
+    // The diesel trailer options are for diesel only (petrol has no trailer / meter).
+    function fuelTypeChanged() {
+      const petrol = document.querySelector('#fuel form').elements['fuelType'].value === 'Petrol';
+      const src = document.getElementById('fuelSource');
+      Array.prototype.forEach.call(src.options, function (o) {
+        if (o.value === TRAILER_FILL || o.value === TRAILER_OUT) { o.hidden = petrol; o.disabled = petrol; }
+      });
+      if (petrol && isTrailerKind(fuelSourceKind())) src.value = 'Farm bowser';
+      fuelSourceChanged();
+    }
+
     function fuelSourceChanged() {
-      const bowser = document.getElementById('fuelSource').value === 'Farm bowser';
+      const kind = fuelSourceKind();
+      const bowser = usesBowserMeter(kind);
       document.getElementById('fuelMeterBox').style.display = bowser ? 'block' : 'none';
       setRequired(document.getElementById('openingTotal'), bowser);
       setRequired(document.getElementById('closingTotal'), bowser);
+      const srcNote = document.getElementById('fuelSourceNote');
+      srcNote.style.display = isTrailerKind(kind) ? '' : 'none';
+      srcNote.textContent = kind === 'trailerFill'
+        ? 'The diesel trailer is being filled from the farm bowser, so the bowser meter readings are used. Choose the machine the diesel is going to below.'
+        : (kind === 'trailerOut' ? 'Diesel taken from the diesel trailer and put into a machine. No bowser meter reading.' : '');
       if (!bowser) {
         resetFuelOpening();
         document.getElementById('openingTotal').value = '';
@@ -4066,6 +4210,7 @@
         if (type !== 'Diesel' && last !== null && !opening.value) opening.placeholder = 'Last closing on this phone: ' + last;
         else if (type === 'Diesel') opening.placeholder = '';
       }
+      updateFuelMeterBoxes();
     }
 
     // ---- Diesel opening reading = the last diesel closing reading (Apps Script v9) ----
@@ -4088,7 +4233,7 @@
     function lastDieselClosing() {
       const candidates = [];
       loadRecords().forEach(function (r) {
-        if (r.type !== 'fuel' || r.fuelType !== 'Diesel' || r.fillSource === 'Jerry can / drum' || r.fillSource === 'Service station') return;
+        if (r.type !== 'fuel' || r.fuelType !== 'Diesel' || r.fillSource === 'Jerry can / drum' || r.fillSource === 'Service station' || r.fillSource === TRAILER_OUT) return;
         const closing = parseFloat(r.closingTotal);
         if (r.closingTotal === '' || r.closingTotal === undefined || isNaN(closing)) return;
         const opening = parseFloat(r.openingTotal);
@@ -4130,7 +4275,7 @@
       const box = document.getElementById('openingAutoBox');
       const label = document.getElementById('openingLabel');
       if (!form || !input || !box) return;
-      const diesel = form.elements['fuelType'].value === 'Diesel' && document.getElementById('fuelSource').value === 'Farm bowser';
+      const diesel = form.elements['fuelType'].value === 'Diesel' && usesBowserMeter(fuelSourceKind());
       if (!diesel) {
         if (fuelOpening.auto && !fuelOpening.manual) input.value = '';
         const hadManual = fuelOpening.manual;
@@ -4370,9 +4515,10 @@
       }
       if (type === 'fuel') {
         clearFuelSignature();
+        document.getElementById('fuelNoMeter').checked = false;
         resetFuelOpening();
         fuelVehicleChanged();
-        fuelSourceChanged();
+        fuelTypeChanged();
         let warnings = [];
         try { warnings = JSON.parse(form && form.dataset.serviceWarnings || '[]'); } catch (e) {}
         if (form) delete form.dataset.serviceWarnings;

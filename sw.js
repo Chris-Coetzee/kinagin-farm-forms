@@ -2,7 +2,7 @@
 // The app shell is precached and served cache-first so the app opens instantly
 // with no signal, then refreshes in the background.
 // Bump CACHE whenever any file below changes.
-const CACHE = 'kinagin-v23';
+const CACHE = 'kinagin-v24';
 const SHELL = [
   './',
   './index.html',

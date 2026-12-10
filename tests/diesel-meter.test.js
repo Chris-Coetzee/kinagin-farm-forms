@@ -110,8 +110,8 @@ fuel.rows = [H,
 const bad = t.get({ action: 'lastmeter' });
 check('lastmeter needs the sync key', bad.status === 'error' && bad.code === 'key', bad);
 let lm = t.get({ action: 'lastmeter', token: TOK });
-check('lastmeter: newest diesel bowser record by saved time (92378), skipping petrol / jerry can / test', lm.status === 'ok' && lm.version === 9 && lm.diesel.closing === 92378 && lm.diesel.suspect === false && lm.diesel.by === 'James' && lm.diesel.date === '2026-12-03', lm);
-check('ping says lastMeter:true, version 9', t.get({ ping: '1' }).lastMeter === true && t.get({ ping: '1' }).version === 9);
+check('lastmeter: newest diesel bowser record by saved time (92378), skipping petrol / jerry can / test', lm.status === 'ok' && lm.version === 10 && lm.diesel.closing === 92378 && lm.diesel.suspect === false && lm.diesel.by === 'James' && lm.diesel.date === '2026-12-03', lm);
+check('ping says lastMeter:true, version 10', t.get({ ping: '1' }).lastMeter === true && t.get({ ping: '1' }).version === 10);
 
 // a newest record whose closing does not add up (914374 vs 91370) is flagged suspect, with the last good one
 const badRow = fuel.rows[2]; badRow[hc('Timestamp')] = '2026-12-05T00:00:00.000Z';
@@ -177,5 +177,27 @@ check('backfill: 91437 -> 92347 gap is flagged as manually changed (91462 was th
 check('backfill twice fills nothing more', t.sandbox.backfillOpeningChecks() === 0);
 
 if (process.env.DBG) console.log(JSON.stringify(t.sandbox.readDieselBowserRows(fuel, 400).rows.slice(0,4)));
+
+// ---- diesel trailer (version 10) ----
+check('bowser meter sources: farm bowser and trailer fill', t.sandbox.bowserMeterSource('Farm bowser') && t.sandbox.bowserMeterSource('Diesel trailer – fill the trailer from the bowser') && !t.sandbox.bowserMeterSource('From the diesel trailer (into a machine)') && !t.sandbox.bowserMeterSource('Service station'));
+const hdr0 = fuel.rows[0];
+r = t.post({ type: 'fuel', id: 20, token: TOK, date: '2026-12-11', fuelType: 'Diesel', equipment: 'John Deere 6110M', assetId: 'T5', fillSource: 'Diesel trailer – fill the trailer from the bowser',
+  openingTotal: '92500', closingTotal: '92800', litres: '300', engineHours: '2450', operator: 'Ken', timestamp: '2026-12-11T01:00:00.000Z',
+  dieselTrailer: '2000l Diesel Trailer (OM30) – trailer filled from the bowser', destinationMachine: 'John Deere 6110M', destinationAssetId: 'T5', machineMeter: 'hours', openingCheck: 'Auto from last closing' });
+let h2 = fuel.rows[0];
+const col2 = (n) => h2.indexOf(n);
+let lr = fuel.rows[fuel.rows.length - 1];
+check('trailer fill saved with Diesel Trailer / Destination Machine / Destination Asset ID / Machine Meter columns at the end', r.status === 'ok' && col2('Diesel Trailer') > col2('Opening Check') && /trailer filled from the bowser/.test(lr[col2('Diesel Trailer')]) && lr[col2('Destination Machine')] === 'John Deere 6110M' && lr[col2('Destination Asset ID')] === 'T5' && lr[col2('Machine Meter')] === 'hours', [h2.slice(-12), lr.slice(-12)]);
+lm = t.get({ action: 'lastmeter', token: TOK });
+check('a trailer fill from the bowser counts as the last diesel closing (92800)', lm.diesel.closing === 92800, lm.diesel);
+r = t.post({ type: 'fuel', id: 21, token: TOK, date: '2026-12-11', fuelType: 'Diesel', equipment: 'Iseki TG6490', assetId: 'T7', fillSource: 'From the diesel trailer (into a machine)',
+  litres: '40', engineHours: '4691', operator: 'Ken', timestamp: '2026-12-11T02:00:00.000Z',
+  dieselTrailer: '2000l Diesel Trailer (OM30) – diesel from the trailer into the machine', destinationMachine: 'Iseki TG6490', destinationAssetId: 'T7', machineMeter: 'No meter installed' });
+lm = t.get({ action: 'lastmeter', token: TOK });
+check('diesel delivered FROM the trailer does not change the last bowser closing (still 92800)', lm.diesel.closing === 92800, lm.diesel);
+r = t.post({ type: 'fuel', id: 22, token: TOK, date: '2026-12-11', fuelType: 'Diesel', equipment: 'Grader 2153', fillSource: 'Farm bowser', openingTotal: '92800', closingTotal: '92850', litres: '50', timestamp: '2026-12-11T03:00:00.000Z' });
+lr = fuel.rows[fuel.rows.length - 1];
+check('old phone app after a trailer fill: opening 92800 checked against the trailer fill closing -> Matches', lr[col2('Opening Check')] === 'Checked by Sheet: Matches last closing', lr[col2('Opening Check')]);
+
 console.log(failures ? failures + ' FAILURE(S)' : 'ALL PASS');
 process.exit(failures ? 1 : 0);
