@@ -94,6 +94,11 @@
  *  - 'Diesel & Petrol' gets 'Diesel Trailer', 'Destination Machine', 'Destination Asset ID' and 'Machine Meter' columns
  *    at the end. 'Machine Meter' says 'No meter installed' when the reading was skipped.
  *  - A mismatched diesel opening is saved without a pop-up; it is flagged in 'Opening Check'.
+ *  - A trailer fill can go to SEVERAL machines. Each line has a machine, litres and its hour (or km) reading. The Sheet
+ *    gets 'Destination Machines' (e.g. "T6 Kubota M7040 – 120 L – 3420 h; EX1 Sumitomo – 80 L – No meter installed")
+ *    and 'Litres Split Check' (orange when the lines' litres differ from the bowser fill by more than 0.5 L; the record is
+ *    still saved). The record's Vehicle / Asset ID are the first machine. EVERY machine's reading goes to Current
+ *    Readings, and 'Rebuild current readings' reads the extra machines back out of 'Destination Machines'.
  *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
@@ -285,9 +290,10 @@ var V7_FIELDS = {
 var V9_FIELDS = {
   fuel: [['Opening Check', 'openingCheck']]
 };
-// Diesel trailer: which machine the diesel is going to, and whether that machine has a meter.
+// Diesel trailer: which machine(s) the diesel is going to, the litres and meter reading of each, and whether the split adds up.
 var V9B_FIELDS = {
-  fuel: [['Diesel Trailer', 'dieselTrailer'], ['Destination Machine', 'destinationMachine'], ['Destination Asset ID', 'destinationAssetId'], ['Machine Meter', 'machineMeter']]
+  fuel: [['Diesel Trailer', 'dieselTrailer'], ['Destination Machine', 'destinationMachine'], ['Destination Asset ID', 'destinationAssetId'], ['Machine Meter', 'machineMeter'],
+         ['Destination Machines', 'destinationMachines'], ['Litres Split Check', 'litresSplitCheck']]
 };
 
 // ---- Version 7: spray product list (Chemicals tab) ----
@@ -641,7 +647,18 @@ function updateScheduleFromRecord(ss, type, data) {
     if (changed) updated++;
   });
   recalcServiceSchedule(ss);
-  return { updated: updated, reading: readingResult };
+  var result = { updated: updated, reading: readingResult };
+  // Diesel trailer filled into several machines: every other machine's reading goes to Current Readings too.
+  if (type === 'fuel' && Array.isArray(data.destinations) && data.destinations.length > 1) {
+    result.extra = 0;
+    data.destinations.slice(1).forEach(function (d) {
+      if (!d || !d.assetId || d.reading === null || d.reading === undefined || d.reading === '') return;
+      var sub = { assetId: d.assetId, equipment: d.name, assetName: d.name, date: data.date, operator: data.operator,
+        odometer: d.unit === 'km' ? d.reading : '', engineHours: d.unit === 'km' ? '' : d.reading };
+      try { updateScheduleFromRecord(ss, 'fuel', sub); result.extra++; } catch (e) {}
+    });
+  }
+  return result;
 }
 
 /**
@@ -1031,7 +1048,8 @@ function collectFormRecords(ss) {
       return null;
     };
     var date = col(['Date']), id = col(['Asset ID']), veh = col(['Vehicle', 'Equipment', 'Asset']), odoText = col(['Hours/Odo']),
-      km = col(['Odometer (km)']), hrs = col(['Engine Hours']), by = col(['Filled By', 'Done By']), notes = col(['Notes']);
+      km = col(['Odometer (km)']), hrs = col(['Engine Hours']), by = col(['Filled By', 'Done By']), notes = col(['Notes']),
+      dests = t[1] === 'fuel' ? col(['Destination Machines']) : null;
     var get = function (arr, i) { return arr ? arr[i] : ''; };
     for (var i = 0; i < n; i++) {
       var d = get(date, i);
@@ -1041,6 +1059,14 @@ function collectFormRecords(ss) {
       if (!assetId && /^(other|)$/i.test(name)) assetId = assetIdFromNotes(get(notes, i));
       out.push({ tab: t[0], order: out.length, date: svcYmd(d), assetId: assetId, name: name, km: svcNum(get(km, i)), hours: svcNum(get(hrs, i)),
         text: get(odoText, i), by: String(get(by, i) || '').trim(), notes: String(get(notes, i) || '') });
+      // Diesel trailer filled into several machines: the machines after the first live in 'Destination Machines'.
+      if (dests) {
+        parseDestinationMachines(get(dests, i)).slice(1).forEach(function (x) {
+          if (!x.assetId || x.reading === null) return;
+          out.push({ tab: t[0], order: out.length, date: svcYmd(d), assetId: x.assetId, name: x.name, km: x.unit === 'km' ? x.reading : null, hours: x.unit === 'km' ? null : x.reading,
+            text: '', by: String(get(by, i) || '').trim(), notes: String(get(notes, i) || '') });
+        });
+      }
     }
   });
   return out;
@@ -1306,11 +1332,59 @@ function svcMessage(row, result) {
 
 var FUEL_SHEET_NAME = 'Diesel & Petrol';
 var OPENING_CHECK_HEADING = 'Opening Check';
+var SPLIT_CHECK_HEADING = 'Litres Split Check';
 // "Filled from" values that go through the diesel pump (bowser) meter: the farm bowser itself, and filling the diesel trailer from it.
 var TRAILER_FILL_SOURCE = 'Diesel trailer – fill the trailer from the bowser';
 function bowserMeterSource(from) {
   var f = String(from || '').trim();
   return f === 'Farm bowser' || f === TRAILER_FILL_SOURCE;
+}
+/** One destination line as text: "T6 Kubota M7040 – 120 L – 3420 h" (or "– 3420 km" / "– No meter installed"). */
+function destinationText(d) {
+  var reading = d.reading === null || d.reading === undefined || d.reading === '' ? 'No meter installed' : d.reading + (d.unit === 'km' ? ' km' : ' h');
+  return (d.assetId ? d.assetId + ' ' : '') + d.name + ' \u2013 ' + d.litres + ' L \u2013 ' + reading;
+}
+
+/** The Destination Machines text back into lines: [{ assetId, name, litres, reading, unit }]. Unreadable parts are skipped. */
+function parseDestinationMachines(text) {
+  var out = [];
+  String(text === undefined || text === null ? '' : text).split(';').forEach(function (part) {
+    var m = /^\s*(?:(\S+)\s+)?(.*?)\s+[\u2013-]\s+([\d,]*\.?\d+)\s*L\s+[\u2013-]\s+(?:([\d,]*\.?\d+)\s*(km|h)|No meter installed)\s*$/i.exec(part);
+    if (!m) return;
+    out.push({ assetId: m[1] || '', name: m[2], litres: svcNum(String(m[3]).replace(/,/g, '')),
+      reading: m[4] ? svcNum(String(m[4]).replace(/,/g, '')) : null, unit: /^km$/i.test(m[5] || '') ? 'km' : 'h' });
+  });
+  return out;
+}
+
+/**
+ * Diesel-trailer fill to several machines: tidies data.destinations (numbers only), writes the readable
+ * 'Destination Machines' text and, if the phone sent none, the 'Litres Split Check'.
+ */
+function cleanDestinations(type, data) {
+  if (type !== 'fuel' || !Array.isArray(data.destinations)) return;
+  var out = [];
+  data.destinations.forEach(function (d) {
+    if (!d || typeof d !== 'object') return;
+    var litres = cleanNumberText(d.litres).value, reading = cleanNumberText(d.reading).value;
+    out.push({ assetId: String(d.assetId || '').trim(), name: String(d.name || '').trim(), litres: litres === '' ? 0 : litres,
+      reading: reading === '' ? null : reading, unit: String(d.unit || '').toLowerCase() === 'km' ? 'km' : 'h', meter: String(d.meter || '') });
+  });
+  data.destinations = out;
+  if (!out.length) return;
+  if (!data.destinationMachines) data.destinationMachines = out.map(destinationText).join('; ');
+  if (!data.litresSplitCheck && String(data.fillSource || '').trim() === TRAILER_FILL_SOURCE) {
+    var sum = 0;
+    out.forEach(function (d) { sum += d.litres; });
+    sum = Math.round(sum * 10) / 10;
+    var fill = svcNum(data.litres);
+    if (fill !== null) {
+      var diff = Math.round((sum - fill) * 10) / 10;
+      data.litresSplitCheck = Math.abs(diff) > 0.5
+        ? "Litres split doesn't match fill: machines " + sum + ' L, bowser fill ' + fill + ' L (' + (diff > 0 ? '+' : '') + diff + ' L)'
+        : 'Litres split matches fill (' + sum + ' L)';
+    }
+  }
 }
 var FUEL_MAX_LITRES = 1500; // keep in step with FUEL_MAX_LITRES in index.html
 
@@ -1447,24 +1521,39 @@ function sheetOpeningCheck(sheet, headers, data) {
   return 'Checked by Sheet: ' + openingCheckText(opening, latest.closing, !plausibleDieselRow(latest), false);
 }
 
-/** Orange background on any Opening Check that is not 'Auto...' or 'Matches...'. Safe to run again. */
+/** Orange background on any Opening Check that is not 'Auto...' or 'Matches...', and on any Litres Split Check that says "doesn't match". Safe to run again. */
 function highlightOpeningCheck(sheet) {
   var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
   var c = headers.indexOf(OPENING_CHECK_HEADING) + 1;
-  if (!c) return false;
-  var letter = '';
-  for (var n = c; n > 0; n = Math.floor((n - 1) / 26)) letter = String.fromCharCode(65 + ((n - 1) % 26)) + letter;
-  var marker = 'N("kinaginopeningcheck")';
-  var formula = '=AND(' + marker + '=0,LEN($' + letter + '2)>0,LEFT($' + letter + '2,4)<>"Auto",LEFT($' + letter + '2,7)<>"Matches",ISERROR(SEARCH("Checked by Sheet: Matches",$' + letter + '2)),ISERROR(SEARCH("Checked by Sheet: Auto",$' + letter + '2)))';
+  var c2 = headers.indexOf(SPLIT_CHECK_HEADING) + 1;
+  if (!c && !c2) return false;
+  var colLetter = function (n) {
+    var letter = '';
+    for (; n > 0; n = Math.floor((n - 1) / 26)) letter = String.fromCharCode(65 + ((n - 1) % 26)) + letter;
+    return letter;
+  };
   var kept = (sheet.getConditionalFormatRules() || []).filter(function (r) {
-    try { return r.getBooleanCondition().getCriteriaValues().join('').indexOf('kinaginopeningcheck') === -1; } catch (e) { return true; }
+    try {
+      var crit = r.getBooleanCondition().getCriteriaValues().join('');
+      return crit.indexOf('kinaginopeningcheck') === -1 && crit.indexOf('kinaginsplitcheck') === -1;
+    } catch (e) { return true; }
   });
-  var rule = SpreadsheetApp.newConditionalFormatRule()
-    .whenFormulaSatisfied(formula)
-    .setBackground('#fcd5a5').setFontColor('#7a3b00').setBold(true)
-    .setRanges([sheet.getRange(2, c, Math.max(sheet.getMaxRows() - 1, 1), 1)])
-    .build();
-  kept.push(rule);
+  var rows = Math.max(sheet.getMaxRows() - 1, 1);
+  var add = function (col, formula) {
+    kept.push(SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied(formula)
+      .setBackground('#fcd5a5').setFontColor('#7a3b00').setBold(true)
+      .setRanges([sheet.getRange(2, col, rows, 1)])
+      .build());
+  };
+  if (c) {
+    var letter = colLetter(c);
+    add(c, '=AND(N("kinaginopeningcheck")=0,LEN($' + letter + '2)>0,LEFT($' + letter + '2,4)<>"Auto",LEFT($' + letter + '2,7)<>"Matches",ISERROR(SEARCH("Checked by Sheet: Matches",$' + letter + '2)),ISERROR(SEARCH("Checked by Sheet: Auto",$' + letter + '2)))');
+  }
+  if (c2) {
+    var letter2 = colLetter(c2);
+    add(c2, '=AND(N("kinaginsplitcheck")=0,LEN($' + letter2 + '2)>0,ISNUMBER(SEARCH("doesn\'t match",$' + letter2 + '2)))');
+  }
   sheet.setConditionalFormatRules(kept);
   return true;
 }
@@ -1481,8 +1570,11 @@ function setupFuelMeterCheck() {
     if (headers.indexOf(OPENING_CHECK_HEADING) === -1) {
       sheet.getRange(1, headers.length + 1, 1, 1).setValues([[OPENING_CHECK_HEADING]]).setFontWeight('bold');
     }
+    if (headers.indexOf(SPLIT_CHECK_HEADING) === -1) {
+      sheet.getRange(1, headers.length + (headers.indexOf(OPENING_CHECK_HEADING) === -1 ? 2 : 1), 1, 1).setValues([[SPLIT_CHECK_HEADING]]).setFontWeight('bold');
+    }
     highlightOpeningCheck(sheet);
-    msg = 'Done. Opening Check is highlighted orange when a diesel opening reading was typed by hand or had no earlier closing.';
+    msg = 'Done. Opening Check is highlighted orange when a diesel opening reading was typed by hand or had no earlier closing. Litres Split Check is orange when a diesel-trailer fill was split in a way that does not match the bowser litres.';
   }
   try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
   return msg;
@@ -1583,6 +1675,7 @@ function doPost(e) {
 
     // Version 9: readings are numbers only (letters like "km" are stripped).
     cleanReadingFields(type, data);
+    cleanDestinations(type, data);
 
     if (data.photo) data.photo = storeImage(data.photo, type + '-' + (data.id || Date.now()) + '.jpg');
     if (data.signature) data.signature = storeImage(data.signature, 'signature-' + (data.id || Date.now()) + '.jpg');
@@ -1595,7 +1688,7 @@ function doPost(e) {
     var headers;
     var newCheckColumn = false;
     if (sheet.getLastRow() === 0) {
-      newCheckColumn = wanted.indexOf('Opening Check') !== -1;
+      newCheckColumn = wanted.indexOf('Opening Check') !== -1 || wanted.indexOf(SPLIT_CHECK_HEADING) !== -1;
       sheet.appendRow(wanted);
       sheet.getRange(1, 1, 1, wanted.length).setFontWeight('bold');
       sheet.setFrozenRows(1);
@@ -1608,7 +1701,7 @@ function doPost(e) {
         sheet.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
         sheet.getRange(1, headers.length + 1, 1, missing.length).setFontWeight('bold');
         headers = headers.concat(missing);
-        newCheckColumn = missing.indexOf('Opening Check') !== -1;
+        newCheckColumn = missing.indexOf('Opening Check') !== -1 || missing.indexOf(SPLIT_CHECK_HEADING) !== -1;
       }
     }
 

@@ -548,6 +548,8 @@
         col('Diesel trailer', ['Diesel Trailer', 'dieselTrailer']),
         col('Destination machine', ['Destination Machine', 'destinationMachine']),
         col('Machine meter', ['Machine Meter', 'machineMeter']),
+        col('Destination machines (machine – litres – reading)', ['Destination Machines', 'destinationMachines']),
+        col('Litres split check', ['Litres Split Check', 'litresSplitCheck']),
         col('Hours / odo', ['Hours/Odo', 'hours']),
         col('Service warning', ['Service Warning', 'serviceWarning']),
         col('Filled by', ['Filled By', 'operator']),
@@ -1130,7 +1132,7 @@
         map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours');
         map['Meter Gap (L)'] = g('meterGap');
         map['Opening Check'] = g('openingCheck');
-        map['Diesel Trailer'] = g('dieselTrailer'); map['Destination Machine'] = g('destinationMachine'); map['Destination Asset ID'] = g('destinationAssetId'); map['Machine Meter'] = g('machineMeter');
+        map['Diesel Trailer'] = g('dieselTrailer'); map['Destination Machine'] = g('destinationMachine'); map['Destination Asset ID'] = g('destinationAssetId'); map['Machine Meter'] = g('machineMeter'); map['Destination Machines'] = g('destinationMachines'); map['Litres Split Check'] = g('litresSplitCheck');
         map['Asset ID'] = g('assetId'); map['Service Warning'] = g('serviceWarning');
       } else if (type === 'service') {
         map['Asset ID'] = g('assetId'); map['Asset'] = g('assetName'); map['Service Type'] = g('serviceType');

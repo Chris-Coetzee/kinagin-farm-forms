@@ -45,7 +45,7 @@ function fakeScript(state) {
     state.gets.push(u.search);
     const a = u.searchParams.get('action');
     if (a === 'lastmeter') return state.lastmeter === null ? (res.writeHead(500), res.end('down')) : send({ status: 'ok', version: 9, diesel: state.lastmeter });
-    if (a === 'assets') return send({ status: 'ok', version: 9, assets: [] });
+    if (a === 'assets') return send({ status: 'ok', version: 9, assets: state.assets || [] });
     send({ status: 'ok', version: 9 });
   });
 }
@@ -53,7 +53,8 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
 
 (async () => {
   const web = staticServer(); const webPort = await listen(web);
-  const state = { posts: [], gets: [], lastmeter: { closing: 93738, opening: 93713, date: '2026-12-10', timestamp: '2026-12-10T01:00:23.608Z', equipment: 'Kubota RTV-X1140W', by: 'Jolly Leonsikuna', suspect: false } };
+  const A = (id, name, group, meter) => ({ id, name, group, meter, selectable: 'Y', usesFuel: 'Y', trackService: 'Y', status: 'Active' });
+  const state = { assets: [A('T5', 'John Deere 6110M', 'Tractors', 'hours'), A('T7', 'Iseki TG6490', 'Tractors', 'hours'), A('v3', '2018 TOYOTA HILUX', 'Utes & cars', 'km'), A('WS24', 'MS170 Chainsaw', 'Small engines', 'none'), A('WS16', 'Pressure Washer', 'Small engines', 'hours')], posts: [], gets: [], lastmeter: { closing: 93738, opening: 93713, date: '2026-12-10', timestamp: '2026-12-10T01:00:23.608Z', equipment: 'Kubota RTV-X1140W', by: 'Jolly Leonsikuna', suspect: false } };
   const script = fakeScript(state); const scriptPort = await listen(script);
   const BASE = 'http://127.0.0.1:' + webPort, SYNC = 'http://127.0.0.1:' + scriptPort + '/exec';
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -172,19 +173,22 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   await page.evaluate(() => { localStorage.removeItem('kinaginRecords'); });
   await context.close();
 
-  // ---- 6b. diesel trailer ----
-  state.lastmeter = { closing: 94000, opening: 93900, date: '2026-12-10', timestamp: '2026-12-10T05:00:00.000Z', by: 'Y', suspect: false };
+  // ---- 6b. diesel trailer: one trailer fill can go to several machines ----
+  state.lastmeter = { closing: 94000, opening: 93900, date: '2026-12-10', timestamp: '2026-12-10T00:00:00.000Z', by: 'Y', suspect: false };
   ({ context, page, dialogs } = await newPhone());
   await openFuel(page);
   const TF = 'Diesel trailer – fill the trailer from the bowser', TO = 'From the diesel trailer (into a machine)';
   const vis = (sel) => page.evaluate((q) => { const e = document.querySelector(q); return !!e && e.offsetParent !== null; }, sel);
+  const L = (i, cls) => '#fuelDestLines .dest-line:nth-child(' + (i + 1) + ') ' + cls;
+  const lineCount = () => page.evaluate(() => document.querySelectorAll('#fuelDestLines .dest-line').length);
+  const scrollToDest = async () => { await page.evaluate(() => { document.activeElement && document.activeElement.blur(); document.getElementById('fuelDestBox').scrollIntoView({ block: 'start' }); window.scrollBy(0, -60); }); await sleep(100); };
   await page.selectOption('#fuelSource', TF); await sleep(300);
   let s6 = await st(page);
   check('trailer fill from the bowser: bowser opening still auto-filled (94000), locked, green', s6.v === '94000' && s6.ro && s6.green, s6);
-  check('trailer fill: destination machine box shown, vehicle box hidden', (await vis('#fuelDestBox')) && !(await vis('#fuelVehicleBox')));
-  await page.evaluate(() => document.getElementById('fuelDestBox').scrollIntoView({ block: 'start' })); await page.evaluate(() => window.scrollBy(0, -60));
+  check('trailer fill: destination lines shown with one empty line, vehicle box and single km/hours boxes hidden', (await vis('#fuelDestBox')) && !(await vis('#fuelVehicleBox')) && (await lineCount()) === 1 && !(await vis('#fuelKmBox')) && !(await vis('#fuelHoursBox')) && (await vis('#fuelDestAdd')));
+  check('first line has no Remove button', !(await vis(L(0, '.dest-remove'))));
+  await scrollToDest();
   await page.screenshot({ path: OUT + '/05-trailer-fill-destination-required.png' });
-  // sign + people so only the trailer rules are tested
   const prep = async () => page.evaluate(() => {
     const f = document.querySelector('#fuel form');
     f.elements['operator'].selectedIndex = 1; f.elements['completedBy'].selectedIndex = 1;
@@ -194,55 +198,91 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   await page.fill('#closingTotal', '94300');
   let n = state.posts.length;
   await page.click('#fuel button[type="submit"]'); await sleep(500);
-  await sleep(300);
-  const blockedDest = await page.evaluate(() => { const d = document.getElementById('fuelDest'); return { valid: d.checkValidity(), msg: d.validationMessage }; });
-  check('trailer fill without a destination machine cannot be saved (required field)', state.posts.length === n && blockedDest.valid === false, blockedDest);
-  const destOpt = await page.evaluate(() => Array.from(document.getElementById('fuelDest').options).map((o) => [o.value, o.textContent]));
-  const tractor = destOpt.find((o) => /John Deere 6110M/.test(o[1]));
-  const ute = destOpt.find((o) => /2018 TOYOTA HILUX/.test(o[1]));
-  const washer = destOpt.find((o) => /Pressure Washer/.test(o[1]));
-  check('destination list has tractors (hours), utes (km) and the pressure washer (no meter)', !!tractor && !!ute && !!washer, destOpt.length);
-  await page.selectOption('#fuelDest', tractor[0]); await sleep(200);
-  check('destination tractor: engine hours shown and required, km hidden', (await vis('#fuelHoursBox')) && !(await vis('#fuelKmBox')) && (await page.evaluate(() => document.getElementById('fuelHours').required)) && /Engine hours \(required\)/.test(await page.textContent('#fuelHoursBox label')));
-  check('destination tractor: "No meter installed" tick box offered', await vis('#fuelNoMeterBox'));
-  await page.evaluate(() => document.getElementById('fuelDestBox').scrollIntoView({ block: 'start' })); await page.evaluate(() => window.scrollBy(0, -60));
+  const blockedDest = await page.evaluate(() => { const d = document.querySelector('#fuelDestLines .dest-machine'); return { valid: d.checkValidity(), req: d.required }; });
+  check('trailer fill without a machine cannot be saved (required field)', state.posts.length === n && blockedDest.valid === false && blockedDest.req, blockedDest);
+  const destOpt = await page.evaluate(() => Array.from(document.querySelector('#fuelDestLines .dest-machine').options).map((o) => [o.value, o.textContent]));
+  const tractor = destOpt.find((o) => /John Deere 6110M/.test(o[1])), ute = destOpt.find((o) => /2018 TOYOTA HILUX/.test(o[1])), saw = destOpt.find((o) => /MS170 Chainsaw/.test(o[1])), washer = destOpt.find((o) => /Pressure Washer/.test(o[1]));
+  check('machine list has a tractor (hours), a ute (km), a chainsaw (no meter) and the pressure washer (hours)', !!tractor && !!ute && !!saw && !!washer, destOpt.length);
+  await page.selectOption(L(0, '.dest-machine'), tractor[0]); await sleep(200);
+  check('line 1 tractor: engine hours shown and required, "No meter installed" tick offered', (await vis(L(0, '.dest-reading'))) && (await page.evaluate((q) => document.querySelector(q).required, L(0, '.dest-reading'))) && /Engine hours \(required\)/.test(await page.textContent(L(0, '.dest-reading-label'))) && (await vis(L(0, '.dest-nometer'))));
+  check('line 1: litres required', await page.evaluate((q) => document.querySelector(q).required, L(0, '.dest-litres')));
+  await scrollToDest();
   await page.screenshot({ path: OUT + '/06-trailer-fill-hours-required.png' });
   n = state.posts.length;
+  await page.fill(L(0, '.dest-litres'), '120');
   await page.click('#fuel button[type="submit"]'); await sleep(500);
-  const blockedHrs = await page.evaluate(() => { const d = document.getElementById('fuelHours'); return { valid: d.checkValidity(), req: d.required }; });
+  const blockedHrs = await page.evaluate((q) => { const d = document.querySelector(q); return { valid: d.checkValidity(), req: d.required }; }, L(0, '.dest-reading'));
   check('trailer fill without the hour meter cannot be saved (required field)', state.posts.length === n && blockedHrs.valid === false && blockedHrs.req, blockedHrs);
-  await page.type('#fuelHours', '2450 hrs');
-  check('hour meter numbers only on the trailer record too', (await val(page, '#fuelHours')) === '2450');
+  await page.fill(L(0, '.dest-reading'), ''); await page.type(L(0, '.dest-reading'), '2450 hrs');
+  check('hour meter numbers only on the trailer line too', (await val(page, L(0, '.dest-reading'))) === '2450');
+  await page.fill(L(0, '.dest-litres'), ''); await page.type(L(0, '.dest-litres'), '120 L');
+  check('litres on the line are numbers only too', (await val(page, L(0, '.dest-litres'))) === '120');
+  check('sum note says the machines (120 L) do not match the bowser fill (300 L) and that saving is still allowed', /120 L.*300 L.*still save/.test(await page.textContent('#fuelDestSum')), await page.textContent('#fuelDestSum'));
   await page.click('#fuel button[type="submit"]'); await sleep(900);
   rec = state.posts[state.posts.length - 1];
-  check('trailer fill saved: destination = machine (asset T5), trailer recorded, hours 2450, bowser opening auto 94000', state.posts.length === n + 1 && rec.equipment === 'John Deere 6110M' && rec.assetId === 'T5' && rec.destinationAssetId === 'T5' && /trailer filled from the bowser/.test(rec.dieselTrailer) && String(rec.engineHours) === '2450' && String(rec.openingTotal) === '94000' && rec.openingCheck === 'Auto from last closing' && rec.machineMeter === 'hours', rec && { e: rec.equipment, a: rec.assetId, d: rec.destinationAssetId, t: rec.dieselTrailer, h: rec.engineHours, o: rec.openingTotal, c: rec.openingCheck, m: rec.machineMeter, n: rec.notes });
+  check('one machine, 120 L of 300 L: SAVED without a pop-up', state.posts.length === n + 1 && dialogs.length === 0, { n: state.posts.length - n, d: dialogs });
+  check('  record: first machine T5 is the Vehicle / Asset ID, hours 2450, bowser opening auto 94000', rec.equipment === 'John Deere 6110M' && rec.assetId === 'T5' && rec.destinationAssetId === 'T5' && String(rec.engineHours) === '2450' && String(rec.openingTotal) === '94000' && rec.openingCheck === 'Auto from last closing' && rec.machineMeter === 'hours' && /trailer filled from the bowser/.test(rec.dieselTrailer), rec && { e: rec.equipment, a: rec.assetId, h: rec.engineHours, o: rec.openingTotal, c: rec.openingCheck, m: rec.machineMeter });
+  check('  record: Destination Machines text and the litres-split flag', rec.destinationMachines === 'T5 John Deere 6110M – 120 L – 2450 h' && /^Litres split doesn't match fill: machines 120 L, bowser fill 300 L \(-180 L\)$/.test(rec.litresSplitCheck), { d: rec.destinationMachines, f: rec.litresSplitCheck });
+  check('  record: destinations list carries asset, litres, reading and unit', Array.isArray(rec.destinations) && rec.destinations.length === 1 && rec.destinations[0].assetId === 'T5' && rec.destinations[0].litres === 120 && rec.destinations[0].reading === 2450 && rec.destinations[0].unit === 'h', rec.destinations);
 
-  // km machine as destination
+  // several machines: a tractor (hours), a ute (km), a chainsaw (no meter in the register)
   await openFuel(page);
-  await page.selectOption('#fuelSource', TF); await sleep(200);
-  await page.selectOption('#fuelDest', ute[0]); await sleep(200);
-  check('destination ute: km box shown and required, hours hidden', (await vis('#fuelKmBox')) && !(await vis('#fuelHoursBox')) && (await page.evaluate(() => document.getElementById('fuelKm').required)));
-
-  // machine with no meter in the register
-  await page.selectOption('#fuelDest', washer[0]); await sleep(200);
-  check('destination with meter "none" in the register: reading boxes off, no tick box needed', !(await page.evaluate(() => document.getElementById('fuelHours').required)) && !(await vis('#fuelNoMeterBox')) && /no meter in the asset register/.test(await page.textContent('#fuelReadingNote')));
-  await prep(); await page.fill('#closingTotal', '94310');
+  await page.selectOption('#fuelSource', TF); await sleep(300);
+  await prep(); await page.fill('#closingTotal', '94600');
+  await page.selectOption(L(0, '.dest-machine'), tractor[0]); await page.fill(L(0, '.dest-litres'), '120'); await page.fill(L(0, '.dest-reading'), '2460');
+  await page.click('#fuelDestAdd'); await sleep(200);
+  check('+ Add another machine adds a second line (with a Remove button on both)', (await lineCount()) === 2 && (await vis(L(1, '.dest-remove'))) && (await vis(L(0, '.dest-remove'))));
+  await page.selectOption(L(1, '.dest-machine'), ute[0]); await sleep(150);
+  check('line 2 ute: odometer km (whole numbers) required, hours not asked', /Odometer, km \(required\)/.test(await page.textContent(L(1, '.dest-reading-label'))) && (await page.getAttribute(L(1, '.dest-reading'), 'data-numonly')) === 'int');
+  await page.fill(L(1, '.dest-litres'), '100'); await page.type(L(1, '.dest-reading'), '123456.5 km');
+  check('km on a line: numbers only, no decimal point', (await val(page, L(1, '.dest-reading'))) === '1234565', await val(page, L(1, '.dest-reading')));
+  await page.fill(L(1, '.dest-reading'), '123456');
+  await page.click('#fuelDestAdd'); await sleep(200);
+  await page.selectOption(L(2, '.dest-machine'), saw[0]); await sleep(150);
+  check('line 3 chainsaw (Meter = none in the register): no reading box, no tick box, note says so', !(await vis(L(2, '.dest-reading'))) && !(await vis(L(2, '.dest-nometer'))) && /no meter in the asset register/.test(await page.textContent(L(2, '.dest-note'))));
+  await page.fill(L(2, '.dest-litres'), '80');
+  check('sum note: 300 L matches the bowser fill', /300 L.*matches/.test(await page.textContent('#fuelDestSum')), await page.textContent('#fuelDestSum'));
+  await scrollToDest();
+  await page.screenshot({ path: OUT + '/09-trailer-fill-multi-machine.png', fullPage: false });
+  await page.evaluate(() => { document.activeElement && document.activeElement.blur(); document.getElementById('fuelDestSum').scrollIntoView({ block: 'center' }); }); await sleep(100);
+  await page.screenshot({ path: OUT + '/09b-trailer-fill-multi-machine-total.png' });
+  n = state.posts.length;
   await page.click('#fuel button[type="submit"]'); await sleep(900);
   rec = state.posts[state.posts.length - 1];
-  check('saved with Machine Meter = "No meter installed"', rec.machineMeter === 'No meter installed' && rec.assetId && /Pressure Washer/.test(rec.equipment), { m: rec.machineMeter, a: rec.assetId });
+  check('three machines saved as ONE record, no pop-up', state.posts.length === n + 1 && dialogs.length === 0, { n: state.posts.length - n, d: dialogs });
+  check('  Destination Machines text lists all three', rec.destinationMachines === 'T5 John Deere 6110M – 120 L – 2460 h; v3 2018 TOYOTA HILUX – 100 L – 123456 km; WS24 MS170 Chainsaw – 80 L – No meter installed', rec.destinationMachines);
+  check('  names / ids / meters joined; first machine is Vehicle + Asset ID', rec.destinationMachine === 'John Deere 6110M; 2018 TOYOTA HILUX; MS170 Chainsaw' && rec.destinationAssetId === 'T5; v3; WS24' && rec.machineMeter === 'hours; km; No meter installed' && rec.assetId === 'T5' && rec.equipment === 'John Deere 6110M', { n: rec.destinationMachine, i: rec.destinationAssetId, m: rec.machineMeter });
+  check('  split matches: "Litres split matches fill (300 L)"; one bowser opening 94300 / closing 94600', rec.litresSplitCheck === 'Litres split matches fill (300 L)' && String(rec.openingTotal) === '94300' && String(rec.closingTotal) === '94600', { f: rec.litresSplitCheck, o: rec.openingTotal, c: rec.closingTotal });
+  check('  every machine keeps its reading in the destinations list', rec.destinations.length === 3 && rec.destinations[1].reading === 123456 && rec.destinations[1].unit === 'km' && rec.destinations[2].reading === null && /No meter/.test(rec.destinations[2].meter), rec.destinations);
+  check('  phone: the ute\'s km from the 2nd line counts as its latest reading (and the tractor\'s hours)', await page.evaluate(() => SVC.latestReadings('v3', [], loadRecords(), []).km === 123456 && SVC.latestReadings('T5', [], loadRecords(), []).hours === 2460));
+  check('after saving the form is back to one empty line', (await lineCount()) === 1 && (await val(page, L(0, '.dest-litres'))) === '');
 
-  // tick box for a machine whose register says hours
+  // a duplicate machine, a ticked "No meter installed", Remove, and the Other rule
   await openFuel(page);
-  await page.selectOption('#fuelSource', TF); await sleep(200);
-  await page.selectOption('#fuelDest', tractor[0]); await sleep(200);
-  await page.check('#fuelNoMeter'); await sleep(200);
-  check('tick "No meter installed": hours box disabled and not required', (await page.evaluate(() => document.getElementById('fuelHours').disabled)) && !(await page.evaluate(() => document.getElementById('fuelHours').required)));
-  await page.evaluate(() => document.getElementById('fuelDestBox').scrollIntoView({ block: 'start' })); await page.evaluate(() => window.scrollBy(0, -60));
+  await page.selectOption('#fuelSource', TF); await sleep(300);
+  await page.selectOption(L(0, '.dest-machine'), tractor[0]);
+  await page.click('#fuelDestAdd'); await sleep(150);
+  await page.selectOption(L(1, '.dest-machine'), tractor[0]); await page.fill(L(0, '.dest-litres'), '50'); await page.fill(L(1, '.dest-litres'), '50');
+  await page.fill(L(0, '.dest-reading'), '1'); await page.fill(L(1, '.dest-reading'), '2');
+  const dup = await page.evaluate(() => destLinesProblem(document.querySelector('#fuel form')).problem);
+  check('the same machine twice is refused with a plain message', /in the list twice/.test(dup), dup);
+  await page.check(L(1, '.dest-nometer')); await sleep(150);
+  check('tick "No meter installed" on line 2: its reading box is hidden, disabled and not required', !(await vis(L(1, '.dest-reading'))) && (await page.evaluate((q) => document.querySelector(q).disabled && !document.querySelector(q).required, L(1, '.dest-reading'))));
+  await page.click(L(1, '.dest-remove')); await sleep(150);
+  check('Remove takes the line away again (back to one line, no Remove button)', (await lineCount()) === 1 && !(await vis(L(0, '.dest-remove'))));
+  const noOther = await page.evaluate(() => { const s = document.querySelector('#fuelDestLines .dest-machine'); s.value = 'Other'; s.dispatchEvent(new Event('change', { bubbles: true })); return destLinesProblem(document.querySelector('#fuel form')).problem; });
+  check('a line set to Other needs Notes', /Notes are required/.test(noOther), noOther);
+  await openFuel(page);
+  await page.selectOption('#fuelSource', TF); await sleep(300);
+  await page.selectOption(L(0, '.dest-machine'), tractor[0]); await sleep(150);
+  await page.check(L(0, '.dest-nometer')); await sleep(150);
+  await prep(); await page.fill('#closingTotal', '94700'); await page.fill(L(0, '.dest-litres'), '100');
+  await scrollToDest();
   await page.screenshot({ path: OUT + '/07-trailer-no-meter-ticked.png' });
-  await prep(); await page.fill('#closingTotal', '94360');
+  n = state.posts.length;
   await page.click('#fuel button[type="submit"]'); await sleep(900);
   rec = state.posts[state.posts.length - 1];
-  check('saved with the tick: Machine Meter = "No meter installed", no hours', rec.machineMeter === 'No meter installed' && !rec.engineHours, { m: rec.machineMeter, h: rec.engineHours });
+  check('one machine with "No meter installed" ticked saves with no hours and Machine Meter = No meter installed', state.posts.length === n + 1 && rec.machineMeter === 'No meter installed' && !rec.engineHours && rec.litresSplitCheck === 'Litres split matches fill (100 L)' && rec.destinationMachines === 'T5 John Deere 6110M – 100 L – No meter installed', { m: rec.machineMeter, h: rec.engineHours, f: rec.litresSplitCheck, d: rec.destinationMachines });
 
   // diesel delivered FROM the trailer into a machine (no bowser meter)
   await openFuel(page);
@@ -261,7 +301,7 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   await page.screenshot({ path: OUT + '/08-from-trailer-into-machine.png' });
   await page.click('#fuel button[type="submit"]'); await sleep(900);
   rec = state.posts[state.posts.length - 1];
-  check('from the trailer saved: machine Iseki, trailer recorded, no bowser readings', state.posts.length === n + 1 && /Iseki/.test(rec.equipment) && /diesel from the trailer into the machine/.test(rec.dieselTrailer) && rec.openingTotal === '' && rec.closingTotal === '' && rec.machineMeter === 'hours', { e: rec.equipment, t: rec.dieselTrailer, o: rec.openingTotal });
+  check('from the trailer saved: machine Iseki, trailer recorded, no bowser readings', state.posts.length === n + 1 && /Iseki/.test(rec.equipment) && /diesel from the trailer into the machine/.test(rec.dieselTrailer) && rec.openingTotal === '' && rec.closingTotal === '' && rec.machineMeter === 'hours' && rec.destinations.length === 1 && rec.destinationMachines === 'T7 Iseki TG6490 – 40 L – 4691 h' && rec.litresSplitCheck === '', { e: rec.equipment, t: rec.dieselTrailer, o: rec.openingTotal, d: rec.destinationMachines, f: rec.litresSplitCheck });
 
   // petrol hides the trailer options
   await openFuel(page);

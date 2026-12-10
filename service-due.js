@@ -165,6 +165,23 @@
     return st === '' || st === 'active' || st === 'under repair';
   }
 
+  // A record's readings as flat pseudo-records. A diesel-trailer fill can feed several machines: every
+  // destination line with a reading counts, as well as the record's own asset.
+  function expandReadings(records) {
+    var out = [];
+    (records || []).forEach(function (rec) {
+      out.push(rec);
+      if (rec && rec.type === 'fuel' && Array.isArray(rec.destinations)) {
+        rec.destinations.forEach(function (d) {
+          if (!d || !d.assetId || d.reading === null || d.reading === undefined || d.reading === '') return;
+          out.push({ type: 'fuel', assetId: d.assetId, date: rec.date,
+            odometer: d.unit === 'km' ? d.reading : '', engineHours: d.unit === 'km' ? '' : d.reading });
+        });
+      }
+    });
+    return out;
+  }
+
   // Highest km / hours known for an asset: the schedule's current reading, the Current Readings tab, or a newer reading
   // from a fuel or service record on this phone (also ones not synced yet).
   // readings (optional) = the Current Readings tab: [{ assetId, km, hours, date, source }]
@@ -187,7 +204,7 @@
       take('km', r.km, from);
       take('hours', r.hours, from);
     });
-    (records || []).forEach(function (rec) {
+    expandReadings(records).forEach(function (rec) {
       if ((rec.type !== 'fuel' && rec.type !== 'service') || String(rec.assetId || '').toLowerCase() !== id) return;
       var from = (rec.type === 'fuel' ? 'refuel' : 'service') + ' ' + svcNiceDate(svcYmd(rec.date));
       take('km', rec.odometer, from);
@@ -206,7 +223,7 @@
     });
     var byAsset = {};
     rows.forEach(function (r) { (byAsset[String(r.assetId || '').toLowerCase()] = byAsset[String(r.assetId || '').toLowerCase()] || []).push(r); });
-    (records || []).forEach(function (rec) {
+    expandReadings(records).forEach(function (rec) {
       if (rec.type !== 'fuel' && rec.type !== 'service') return;
       var list = byAsset[String(rec.assetId || '').toLowerCase()];
       if (!list) return;

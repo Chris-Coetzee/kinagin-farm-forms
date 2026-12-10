@@ -128,7 +128,9 @@ const base = { type: 'fuel', token: TOK, date: '2026-12-10', fuelType: 'Diesel',
 const P = (o) => Object.assign({}, base, o);
 let r = t.post(P({ id: 1, openingTotal: '92378', closingTotal: '92398', openingCheck: 'Auto from last closing' }));
 check('phone check saved as sent; new Opening Check column added after the existing columns', r.status === 'ok' && fuel.rows[0].indexOf('Opening Check') >= H0 && fuel.rows[fuel.rows.length - 1][fuel.rows[0].indexOf('Opening Check')] === 'Auto from last closing', fuel.rows[0]);
-check('orange highlight rule added for the Opening Check column', fuel.rules.length === 1 && /kinaginopeningcheck/.test(fuel.rules[0]._r.formula) && /LEFT\(\$T2,4\)<>"Auto"/.test(fuel.rules[0]._r.formula), fuel.rules.map((x) => x._r.formula));
+const ruleFor = (m) => fuel.rules.filter((x) => x._r.formula.indexOf(m) !== -1);
+check('orange highlight rule added for the Opening Check column', ruleFor('kinaginopeningcheck').length === 1 && /LEFT\(\$T2,4\)<>"Auto"/.test(ruleFor('kinaginopeningcheck')[0]._r.formula), fuel.rules.map((x) => x._r.formula));
+check('orange highlight rule added for the Litres Split Check column (only when it says "doesn\'t match")', ruleFor('kinaginsplitcheck').length === 1 && /doesn't match/.test(ruleFor('kinaginsplitcheck')[0]._r.formula) && fuel.rules.length === 2, fuel.rules.map((x) => x._r.formula));
 const checkCol = fuel.rows[0].indexOf('Opening Check');
 const lastRow = () => fuel.rows[fuel.rows.length - 1];
 
@@ -145,7 +147,7 @@ r = t.post(P({ id: 6, fillSource: 'Jerry can / drum', openingTotal: '', closingT
 check('jerry can: no opening check', lastRow()[checkCol] === '', lastRow()[checkCol]);
 r = t.post(P({ id: 7, openingTotal: '92420', closingTotal: '92440', openingCheck: 'Manually changed (last closing was 92520)', timestamp: '2026-12-10T06:00:00.000Z' }));
 check('a check sent by the phone is kept as it was written', lastRow()[checkCol] === 'Manually changed (last closing was 92520)');
-check('highlight rule not duplicated by later records', fuel.rules.length === 1);
+check('highlight rules not duplicated by later records', fuel.rules.length === 2);
 
 // ---- km / hours are numbers server-side ----
 r = t.post(P({ id: 8, openingTotal: '92440', closingTotal: '92460', odometer: '123456 km', engineHours: '4,521.5 hrs', timestamp: '2026-12-10T07:00:00.000Z' }));
@@ -198,6 +200,27 @@ check('diesel delivered FROM the trailer does not change the last bowser closing
 r = t.post({ type: 'fuel', id: 22, token: TOK, date: '2026-12-11', fuelType: 'Diesel', equipment: 'Grader 2153', fillSource: 'Farm bowser', openingTotal: '92800', closingTotal: '92850', litres: '50', timestamp: '2026-12-11T03:00:00.000Z' });
 lr = fuel.rows[fuel.rows.length - 1];
 check('old phone app after a trailer fill: opening 92800 checked against the trailer fill closing -> Matches', lr[col2('Opening Check')] === 'Checked by Sheet: Matches last closing', lr[col2('Opening Check')]);
+
+// ---- trailer fill into several machines (litres split + Destination Machines) ----
+r = t.post({ type: 'fuel', id: 23, token: TOK, date: '2026-12-11', fuelType: 'Diesel', equipment: 'John Deere 6110M', assetId: 'T5', fillSource: 'Diesel trailer – fill the trailer from the bowser',
+  openingTotal: '92850', closingTotal: '93150', litres: '300', engineHours: '2460', operator: 'Ken', timestamp: '2026-12-11T04:00:00.000Z', openingCheck: 'Auto from last closing',
+  dieselTrailer: '2000l Diesel Trailer (OM30) – trailer filled from the bowser', destinationMachine: 'John Deere 6110M; EX1 Sumitomo', destinationAssetId: 'T5; EX1', machineMeter: 'hours; No meter installed',
+  destinations: [{ assetId: 'T5', name: 'John Deere 6110M', litres: '120', reading: '2460', unit: 'h' }, { assetId: 'EX1', name: 'Sumitomo', litres: 80, reading: null, unit: 'h' }] });
+h2 = fuel.rows[0]; lr = fuel.rows[fuel.rows.length - 1];
+check('two machines, 200 L of 300 L: saved (status ok)', r.status === 'ok', r);
+check('  Destination Machines written by the Sheet: "T5 John Deere 6110M – 120 L – 2460 h; EX1 Sumitomo – 80 L – No meter installed"', lr[col2('Destination Machines')] === 'T5 John Deere 6110M \u2013 120 L \u2013 2460 h; EX1 Sumitomo \u2013 80 L \u2013 No meter installed', lr[col2('Destination Machines')]);
+check('  Litres Split Check flagged: machines 200 L, bowser fill 300 L (-100 L)', lr[col2('Litres Split Check')] === "Litres split doesn't match fill: machines 200 L, bowser fill 300 L (-100 L)", lr[col2('Litres Split Check')]);
+check('  Destination Machine / Asset ID / Machine Meter hold both machines; Vehicle + Asset ID are the first', lr[col2('Destination Asset ID')] === 'T5; EX1' && lr[col2('Machine Meter')] === 'hours; No meter installed' && lr[col2('Asset ID')] === 'T5', lr.slice(-8));
+check('  the new columns come after the four trailer columns', col2('Destination Machines') > col2('Machine Meter') && col2('Litres Split Check') > col2('Destination Machines'));
+r = t.post({ type: 'fuel', id: 24, token: TOK, date: '2026-12-11', fuelType: 'Diesel', equipment: 'John Deere 6110M', assetId: 'T5', fillSource: 'Diesel trailer – fill the trailer from the bowser',
+  openingTotal: '93150', closingTotal: '93250', litres: '100', engineHours: '2470', operator: 'Ken', timestamp: '2026-12-11T05:00:00.000Z', openingCheck: 'Auto from last closing',
+  destinations: [{ assetId: 'T5', name: 'John Deere 6110M', litres: 100, reading: 2470, unit: 'h' }] });
+lr = fuel.rows[fuel.rows.length - 1];
+check('litres split that adds up: "Litres split matches fill (100 L)"', lr[col2('Litres Split Check')] === 'Litres split matches fill (100 L)', lr[col2('Litres Split Check')]);
+r = t.post({ type: 'fuel', id: 25, token: TOK, date: '2026-12-11', fuelType: 'Diesel', equipment: 'Iseki TG6490', assetId: 'T7', fillSource: 'From the diesel trailer (into a machine)', litres: '40', engineHours: '4700',
+  operator: 'Ken', timestamp: '2026-12-11T06:00:00.000Z', destinations: [{ assetId: 'T7', name: 'Iseki TG6490', litres: 40, reading: 4700, unit: 'h' }] });
+lr = fuel.rows[fuel.rows.length - 1];
+check('from the trailer into one machine: Destination Machines text, no split check', lr[col2('Destination Machines')] === 'T7 Iseki TG6490 \u2013 40 L \u2013 4700 h' && lr[col2('Litres Split Check')] === '', [lr[col2('Destination Machines')], lr[col2('Litres Split Check')]]);
 
 console.log(failures ? failures + ' FAILURE(S)' : 'ALL PASS');
 process.exit(failures ? 1 : 0);

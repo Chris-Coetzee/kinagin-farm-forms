@@ -43,6 +43,9 @@
     .meter-note { border-radius: 8px; padding: 10px 12px; margin: -6px 0 14px; font-size: 13px; }
     .meter-note.auto { background: #eaf6ee; color: #1b4332; border: 1px solid #b7dcc4; }
     .meter-note.warn { background: #fff6e0; color: #6a4b00; border: 1px solid #e0a800; }
+    .dest-line { border: 1px solid #c9d3cc; border-radius: 10px; padding: 10px 12px 4px; margin: 0 0 12px; background: #fbfdfb; }
+    .dest-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .dest-head button { padding: 6px 10px; font-size: 0.85rem; margin: 0; }
     .meter-note button { margin-top: 8px; padding: 8px 12px; font-size: 0.9rem; }
     .mini { background: #6c757d; margin-top: 0; padding: 8px 12px; width: auto; }
     .form-view { display: none; }
@@ -918,9 +921,11 @@
           <p class="note" id="fuelSourceNote" style="display:none;"></p>
         </div>
         <div class="field" id="fuelDestBox" style="display:none;">
-          <label>Destination machine – the machine this diesel is going to (required)</label>
-          <select name="destPick" id="fuelDest" onchange="fuelDestChanged()"></select>
-          <p class="note">The diesel trailer is only carrying the diesel. Choose the machine that will use it. Going to more than one machine? Fill in one record for each machine.</p>
+          <label>Machines getting this diesel (at least one)</label>
+          <p class="note">The diesel trailer only carries the diesel. Add each machine that will use it, with the litres it gets and its hour meter reading. Going to more than one machine? Tap "+ Add another machine".</p>
+          <div id="fuelDestLines"></div>
+          <button type="button" class="secondary" id="fuelDestAdd" onclick="addDestLine()">+ Add another machine</button>
+          <div class="meter-note" id="fuelDestSum" style="display:none; margin-top:10px;" role="status"></div>
         </div>
         <div id="fuelMeterBox">
           <div class="row2">
@@ -930,7 +935,7 @@
           <div id="openingAutoBox" class="meter-note" style="display:none;" role="status"></div>
           <p class="note" id="fuelMeterNote" style="margin:-8px 0 12px;"></p>
         </div>
-        <div class="field"><label>Litres</label><input type="number" id="fuelLitres" name="litres" step="0.1" min="0" inputmode="decimal" required></div>
+        <div class="field"><label>Litres</label><input type="number" id="fuelLitres" name="litres" step="0.1" min="0" inputmode="decimal" required oninput="fuelDestChanged()"></div>
         <div class="row2">
           <div class="field" id="fuelKmBox"><label>Odometer, km (optional)</label><input type="text" id="fuelKm" name="odometer" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-numonly="int" placeholder="numbers only"></div>
           <div class="field" id="fuelHoursBox"><label>Engine hours (optional)</label><input type="text" id="fuelHours" name="engineHours" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
@@ -1674,7 +1679,7 @@
       ["WH1", "Woodchipper", "Heavy machinery", "hours", ""],
       ["WH2", "GT26 Deluxe Yanmar 10HP 3600RPM", "Heavy machinery", "hours", ""],
       ["WH3", "Sawdust Machine", "Heavy machinery", "hours", ""],
-      ["WS16", "Pressure Washer", "Small engines", "none", ""]
+      ["WS16", "Pressure Washer", "Small engines", "hours", ""]
     ].map(function (a) { return { id: a[0], name: a[1], group: a[2], meter: a[3], rego: a[4], selectable: 'Y', usesFuel: 'Y', trackService: 'Y' }; });
 
     function pad2(n) { return String(n).padStart(2, '0'); }
@@ -2724,14 +2729,19 @@
         const fuelPick = form.elements['vehiclePick'];
         if (fuelSourceKind() !== 'trailerFill' && fuelPick.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
         delete form.dataset.openingCheck;
+        delete form.dataset.splitCheck;
         delete form.dataset.meterGap;
         const fuelReadingProblem = readingFormatProblem(form);
         if (fuelReadingProblem) return fuelReadingProblem;
         const kind = fuelSourceKind();
         const fuelAsset = pickedAsset(fuelPick);
-        if (isTrailerKind(kind)) {
+        let destLinesOk = null;
+        if (kind === 'trailerFill') {
+          destLinesOk = destLinesProblem(form);
+          if (destLinesOk.problem) return destLinesOk.problem;
+        } else if (isTrailerKind(kind)) {
           const machine = fuelMachinePick();
-          if (!machine.value) return kind === 'trailerFill' ? 'Choose the destination machine – the machine this diesel is going to.' : 'Choose the machine the diesel went into.';
+          if (!machine.value) return 'Choose the machine the diesel went into.';
           if (machine.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when the machine is Other: say which machine it was.';
           const tMeter = machine.asset ? SVC.normMeter(machine.asset.meter) : 'unknown';
           const skip = (machine.asset && tMeter === 'none') || document.getElementById('fuelNoMeter').checked;
@@ -2776,14 +2786,26 @@
             }
           }
         }
+        // Machines get fewer or more litres than the bowser gave: saved, but flagged in the Sheet (no pop-up).
+        if (destLinesOk) {
+          const sum = Math.round(destLinesOk.lines.reduce(function (t, l) { return t + l.litres; }, 0) * 10) / 10;
+          const diff = Math.round((sum - litres) * 10) / 10;
+          form.dataset.splitCheck = Math.abs(diff) > 0.5
+            ? "Litres split doesn't match fill: machines " + SVC.fmt(sum) + ' L, bowser fill ' + SVC.fmt(litres) + ' L (' + (diff > 0 ? '+' : '-') + SVC.fmt(Math.abs(diff)) + ' L)'
+            : 'Litres split matches fill (' + SVC.fmt(sum) + ' L)';
+        }
         if (!fuelSignatureHasInk()) return 'Please sign before saving.';
         delete form.dataset.readingLower;
-        const lowAsset = isTrailerKind(kind) ? fuelMachinePick().asset : fuelAsset;
-        const low = lowerReading(lowAsset, form.elements['odometer'].value, form.elements['engineHours'].value);
-        if (low) {
-          if (!confirm('This reading (' + SVC.fmt(low.value) + ' ' + low.unit + ') is LOWER than the last known reading for ' + lowAsset.name + ': ' +
-            SVC.fmt(low.last) + ' ' + low.unit + (low.from ? ' (' + low.from + ')' : '') + '. Check the meter. Save anyway?')) return 'cancel';
-          form.dataset.readingLower = 'Yes';
+        const lowChecks = destLinesOk
+          ? destLinesOk.lines.filter(function (l) { return l.reading !== null; }).map(function (l) { return { asset: l.asset, km: l.unit === 'km' ? String(l.reading) : '', hours: l.unit === 'h' ? String(l.reading) : '' }; })
+          : [{ asset: isTrailerKind(kind) ? fuelMachinePick().asset : fuelAsset, km: form.elements['odometer'].value, hours: form.elements['engineHours'].value }];
+        for (let li = 0; li < lowChecks.length; li++) {
+          const low = lowerReading(lowChecks[li].asset, lowChecks[li].km, lowChecks[li].hours);
+          if (low) {
+            if (!confirm('This reading (' + SVC.fmt(low.value) + ' ' + low.unit + ') is LOWER than the last known reading for ' + lowChecks[li].asset.name + ': ' +
+              SVC.fmt(low.last) + ' ' + low.unit + (low.from ? ' (' + low.from + ')' : '') + '. Check the meter. Save anyway?')) return 'cancel';
+            form.dataset.readingLower = 'Yes';
+          }
         }
       }
       if (type === 'service') {
@@ -2906,29 +2928,55 @@
         let asset = pick.indexOf('asset:') === 0 ? findAsset(pick.slice(6)) : null;
         record.equipment = asset ? asset.name : pick;        // display name, as before
         record.assetId = asset ? asset.id : assetIdForName(pick);
-        // Diesel trailer: the machine that gets the diesel is the record's asset, so its reading reaches Current Readings.
+        // Diesel trailer: the machines that get the diesel. The first one is the record's asset (Vehicle / Asset ID); every
+        // machine's reading goes to Current Readings (the Sheet reads the Destination Machines column / the destinations list).
         record.dieselTrailer = '';
         record.destinationMachine = '';
         record.destinationAssetId = '';
         record.machineMeter = '';
+        record.destinationMachines = '';
+        record.litresSplitCheck = '';
+        record.destinations = [];
         if (isTrailerKind(saveKind)) {
-          const machineValue = saveKind === 'trailerFill' ? destPick : pick;
-          const machine = machineValue.indexOf('asset:') === 0 ? findAsset(machineValue.slice(6)) : null;
-          const machineName = machine ? machine.name : machineValue;
-          const meter = machine ? SVC.normMeter(machine.meter) : 'unknown';
-          const noMeter = document.getElementById('fuelNoMeter').checked || (!!machine && meter === 'none');
+          let dests;
+          if (saveKind === 'trailerFill') {
+            dests = destLines().map(function (l) {
+              return { assetId: l.asset ? l.asset.id : '', name: l.asset ? l.asset.name : l.value, litres: l.litres, reading: l.noMeterEffective ? null : l.reading, unit: l.unit, meter: l.noMeterEffective ? 'No meter installed' : (l.unit === 'km' ? 'km' : 'hours') };
+            });
+          } else {
+            const machine = pick.indexOf('asset:') === 0 ? findAsset(pick.slice(6)) : null;
+            const meter = machine ? SVC.normMeter(machine.meter) : 'unknown';
+            const noMeter = document.getElementById('fuelNoMeter').checked || (!!machine && meter === 'none');
+            const unit = meter === 'km' ? 'km' : 'h';
+            const rv = SVC.num(unit === 'km' ? record.odometer : record.engineHours);
+            dests = [{ assetId: machine ? machine.id : '', name: machine ? machine.name : pick, litres: SVC.num(record.litres), reading: noMeter ? null : rv, unit: unit, meter: noMeter ? 'No meter installed' : (unit === 'km' ? 'km' : 'hours') }];
+          }
           record.dieselTrailer = DIESEL_TRAILER.name + ' (' + DIESEL_TRAILER.id + ') – ' + (saveKind === 'trailerFill' ? 'trailer filled from the bowser' : 'diesel from the trailer into the machine');
-          record.destinationMachine = machineName;
-          record.destinationAssetId = machine ? machine.id : '';
-          record.machineMeter = noMeter ? 'No meter installed' : meter === 'km' ? 'km' : 'hours';
-          record.equipment = machineName;
-          record.assetId = machine ? machine.id : '';
-          if (noMeter) { record.odometer = ''; record.engineHours = ''; record.hours = ''; }
-          if (saveKind === 'trailerFill') record.notes = ((record.notes || '') + ' [Diesel trailer filled from the bowser for ' + machineName + ']').trim();
+          record.destinations = dests;
+          record.destinationMachine = dests.map(function (d) { return d.name; }).join('; ');
+          record.destinationAssetId = dests.map(function (d) { return d.assetId; }).join('; ');
+          record.machineMeter = dests.map(function (d) { return d.meter; }).join('; ');
+          record.destinationMachines = dests.map(destLineText).join('; ');
+          record.equipment = dests[0].name;
+          record.assetId = dests[0].assetId;
+          if (dests[0].reading === null) { record.odometer = ''; record.engineHours = ''; }
+          else if (dests[0].unit === 'km') { record.odometer = String(dests[0].reading); record.engineHours = ''; }
+          else { record.engineHours = String(dests[0].reading); record.odometer = ''; }
+          record.hours = [record.odometer ? record.odometer + ' km' : '', record.engineHours ? record.engineHours + ' h' : ''].filter(Boolean).join(' / ');
+          if (saveKind === 'trailerFill') {
+            record.litresSplitCheck = form.dataset.splitCheck || '';
+            record.notes = ((record.notes || '') + ' [Diesel trailer filled from the bowser for ' + dests.map(function (d) { return d.name; }).join(', ') + ']').trim();
+          }
         }
+        delete form.dataset.splitCheck;
         record.readingLower = form.dataset.readingLower || '';
         delete form.dataset.readingLower;
-        const warnings = serviceWarningsFor(record.assetId, null, record);
+        let warnings = serviceWarningsFor(record.assetId, null, record);
+        if (record.destinations && record.destinations.length > 1) {
+          record.destinations.slice(1).forEach(function (d) {
+            if (d.assetId) warnings = warnings.concat(serviceWarningsFor(d.assetId, null, { type: 'fuel', assetId: d.assetId, date: record.date, odometer: d.unit === 'km' && d.reading !== null ? String(d.reading) : '', engineHours: d.unit !== 'km' && d.reading !== null ? String(d.reading) : '' }));
+          });
+        }
         record.serviceWarning = warnings.map(function (w) { return w.status + ': ' + w.text; }).join(' | ');
         form.dataset.serviceWarnings = JSON.stringify(warnings);
       }
@@ -3838,17 +3886,158 @@
     function fuelDestChanged() { updateFuelMeterBoxes(); }
     function fuelNoMeterChanged() { updateFuelMeterBoxes(); }
 
-    // The machine that gets the diesel: the destination machine for a trailer fill, else the vehicle picked.
+    // The machine that gets the diesel for a single-machine record: the vehicle picked.
     function fuelMachinePick() {
-      const kind = fuelSourceKind();
-      const sel = kind === 'trailerFill' ? document.getElementById('fuelDest') : document.getElementById('fuelVehicle');
+      const sel = document.getElementById('fuelVehicle');
       return { value: sel ? sel.value : '', asset: sel ? pickedAsset(sel) : null };
+    }
+
+    // ---- Destination lines (diesel trailer filled from the bowser, Dec 2026): one line per machine that gets diesel ----
+    function destOptionsHtml() {
+      return '<option value="">Select the machine</option>' + groupedAssetOptions(getFuelAssets()) +
+        '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
+        '<option value="Other">Other</option></optgroup>';
+    }
+    function addDestLine() {
+      const wrap = document.getElementById('fuelDestLines');
+      if (!wrap) return null;
+      const div = document.createElement('div');
+      div.className = 'dest-line';
+      div.innerHTML =
+        '<div class="dest-head"><strong class="dest-title">Machine 1</strong><button type="button" class="secondary dest-remove" onclick="removeDestLine(this)">Remove</button></div>' +
+        '<div class="field"><label>Machine (required)</label><select class="dest-machine" onchange="fuelDestChanged()">' + destOptionsHtml() + '</select></div>' +
+        '<div class="row2">' +
+          '<div class="field"><label>Litres (required)</label><input type="text" class="dest-litres" inputmode="decimal" autocomplete="off" data-numonly="decimal" placeholder="numbers only" oninput="fuelDestChanged()"></div>' +
+          '<div class="field dest-reading-box"><label class="dest-reading-label">Engine hours (required)</label><input type="text" class="dest-reading" inputmode="decimal" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>' +
+        '</div>' +
+        '<label class="checkline dest-nometer-box" style="margin:-4px 0 10px;"><input type="checkbox" class="dest-nometer" onchange="fuelDestChanged()"> No meter installed on this machine</label>' +
+        '<p class="note dest-note" style="margin:-4px 0 10px;"></p>';
+      wrap.appendChild(div);
+      updateFuelMeterBoxes();
+      return div;
+    }
+    function removeDestLine(btn) {
+      const line = btn.closest('.dest-line');
+      const wrap = document.getElementById('fuelDestLines');
+      if (!line || !wrap || wrap.children.length <= 1) return;
+      wrap.removeChild(line);
+      updateFuelMeterBoxes();
+    }
+    function resetDestLines() {
+      const wrap = document.getElementById('fuelDestLines');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      addDestLine();
+    }
+    // The lines as data. reading = number or null; unit 'km' or 'h'; noMeterEffective when the register says none or the box is ticked.
+    function destLines() {
+      return Array.from(document.querySelectorAll('#fuelDestLines .dest-line')).map(function (div) {
+        const select = div.querySelector('.dest-machine');
+        const asset = pickedAsset(select);
+        const meter = asset ? SVC.normMeter(asset.meter) : (select.value ? 'unknown' : 'hours');
+        const listedNone = !!asset && meter === 'none';
+        const ticked = div.querySelector('.dest-nometer').checked;
+        const readingEl = div.querySelector('.dest-reading');
+        const litresEl = div.querySelector('.dest-litres');
+        return {
+          div: div, select: select, asset: asset, value: select.value, meter: meter, listedNone: listedNone, ticked: ticked,
+          noMeterEffective: listedNone || ticked,
+          unit: meter === 'km' ? 'km' : 'h',
+          litresText: String(litresEl.value).trim(), litres: SVC.num(litresEl.value),
+          readingText: String(readingEl.value).trim(), reading: SVC.num(readingEl.value),
+          readingEl: readingEl, litresEl: litresEl
+        };
+      });
+    }
+    function destLineText(d) {
+      const reading = d.reading === null || d.reading === undefined ? 'No meter installed' : String(d.reading) + (d.unit === 'km' ? ' km' : ' h');
+      return (d.assetId ? d.assetId + ' ' : '') + d.name + ' – ' + String(d.litres) + ' L – ' + reading;
+    }
+    // { problem, lines } for the diesel-trailer fill: the message for the worker, or the checked lines.
+    function destLinesProblem(form) {
+      const lines = destLines();
+      if (!lines.length) return { problem: 'Add at least one machine that the diesel is going to.', lines: lines };
+      const seen = {};
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i], n = 'Machine ' + (i + 1);
+        const name = l.asset ? l.asset.name : l.value;
+        if (!l.value) return { problem: 'Choose the machine for ' + n + ' – the machine this diesel is going to.', lines: lines };
+        if (l.asset) {
+          if (seen[l.asset.id]) return { problem: name + ' is in the list twice. Put its litres on one line.', lines: lines };
+          seen[l.asset.id] = true;
+        }
+        if (!/^\d+(\.\d+)?$/.test(l.litresText)) return { problem: 'Enter the litres for ' + name + ' (numbers only).', lines: lines };
+        if (l.litres <= 0) return { problem: 'Enter the litres for ' + name + ' (more than 0).', lines: lines };
+        if (l.litres > FUEL_MAX_LITRES) return { problem: 'Litres for ' + name + ' (' + l.litres + ') is more than ' + FUEL_MAX_LITRES + ' L. Check the number.', lines: lines };
+        if (!l.noMeterEffective) {
+          if (l.readingText === '') return { problem: 'Enter the ' + (l.unit === 'km' ? 'odometer (km)' : 'engine hours') + ' for ' + name + ', or tick "No meter installed on this machine".', lines: lines };
+          if (l.unit === 'km' ? !/^\d+$/.test(l.readingText) : !/^\d+(\.\d+)?$/.test(l.readingText)) {
+            return { problem: 'The ' + (l.unit === 'km' ? 'odometer' : 'engine hours') + ' for ' + name + ' must be numbers only, with no letters.', lines: lines };
+          }
+        }
+      }
+      if (lines.some(function (l) { return l.value === 'Other'; }) && !form.elements['notes'].value.trim()) {
+        return { problem: 'Notes are required when a machine is Other: say which machine it was.', lines: lines };
+      }
+      return { problem: '', lines: lines };
+    }
+
+    // Keeps every line's boxes, required flags and notes right, and the litres total note.
+    function refreshDestLines(active) {
+      const lines = destLines();
+      lines.forEach(function (l, i) {
+        const div = l.div;
+        div.querySelector('.dest-title').textContent = 'Machine ' + (i + 1) + (l.asset ? ' – ' + l.asset.name : '');
+        div.querySelector('.dest-remove').style.display = lines.length > 1 ? '' : 'none';
+        const skip = l.noMeterEffective;
+        const km = l.unit === 'km';
+        const box = div.querySelector('.dest-reading-box');
+        box.style.display = skip ? 'none' : '';
+        div.querySelector('.dest-nometer-box').style.display = l.listedNone ? 'none' : '';
+        div.querySelector('.dest-reading-label').textContent = km ? 'Odometer, km (required)' : 'Engine hours (required)';
+        l.readingEl.setAttribute('data-numonly', km ? 'int' : 'decimal');
+        l.readingEl.setAttribute('inputmode', km ? 'numeric' : 'decimal');
+        if (km && /[^0-9]/.test(l.readingEl.value)) cleanNumericInput(l.readingEl);
+        l.readingEl.disabled = skip;
+        if (skip) l.readingEl.value = '';
+        setRequired(l.select, active);
+        setRequired(l.litresEl, active);
+        setRequired(l.readingEl, active && !skip);
+        const note = div.querySelector('.dest-note');
+        if (!active) { note.textContent = ''; return; }
+        if (l.listedNone) note.textContent = 'This machine has no meter in the asset register, so no reading is needed.';
+        else if (l.ticked) note.textContent = 'No meter installed: the reading is skipped and recorded as "No meter installed" for Chris.';
+        else if (!l.value) note.textContent = 'Choose the machine first.';
+        else {
+          const last = l.asset ? SVC.latestReadings(l.asset.id, getSchedule(), loadRecords(), getReadings()) : null;
+          const val = last ? (km ? last.km : last.hours) : null;
+          note.textContent = 'Required for diesel trailer records. ' + (val === null || val === undefined ? '' : 'Last known: ' + SVC.fmt(val) + (km ? ' km' : ' h') + '.');
+        }
+      });
+      const sumBox = document.getElementById('fuelDestSum');
+      if (!active) { sumBox.style.display = 'none'; return; }
+      const sum = Math.round(lines.reduce(function (t, l) { return t + (l.litres || 0); }, 0) * 10) / 10;
+      const fill = SVC.num(document.getElementById('fuelLitres').value);
+      sumBox.style.display = '';
+      if (fill === null) {
+        sumBox.className = 'meter-note auto';
+        sumBox.textContent = 'Machines add up to ' + SVC.fmt(sum) + ' L.';
+      } else if (Math.abs(sum - fill) > 0.5) {
+        sumBox.className = 'meter-note warn';
+        sumBox.textContent = 'Machines add up to ' + SVC.fmt(sum) + ' L, but the bowser fill is ' + SVC.fmt(fill) + ' L. You can still save – it is flagged for Chris.';
+      } else {
+        sumBox.className = 'meter-note auto';
+        sumBox.textContent = 'Machines add up to ' + SVC.fmt(sum) + ' L – matches the bowser fill.';
+      }
+      const anyOther = lines.some(function (l) { return l.value === 'Other'; });
+      setRequired(document.getElementById('fuelNotes'), anyOther);
     }
 
     // km / hours boxes follow the machine that gets the diesel. For trailer records the reading is compulsory
     // (hours, or km for a road vehicle) unless the machine has no meter.
     function updateFuelMeterBoxes() {
       const kind = fuelSourceKind();
+      const fill = kind === 'trailerFill';
       const trailer = isTrailerKind(kind);
       const pick = fuelMachinePick();
       const asset = pick.asset;
@@ -3857,13 +4046,24 @@
       const note = document.getElementById('fuelReadingNote');
       const noMeterBox = document.getElementById('fuelNoMeterBox'), noMeter = document.getElementById('fuelNoMeter');
       const destBox = document.getElementById('fuelDestBox');
-      destBox.style.display = kind === 'trailerFill' ? '' : 'none';
-      setRequired(document.getElementById('fuelDest'), kind === 'trailerFill');
-      // A trailer fill asks for the destination machine instead of the vehicle.
-      document.getElementById('fuelVehicleBox').style.display = kind === 'trailerFill' ? 'none' : '';
-      setRequired(document.getElementById('fuelVehicle'), kind !== 'trailerFill');
+      destBox.style.display = fill ? '' : 'none';
+      if (fill && !document.querySelector('#fuelDestLines .dest-line')) { addDestLine(); return; }
+      // A trailer fill asks for the destination machines instead of the vehicle (and has its own reading boxes per machine).
+      document.getElementById('fuelVehicleBox').style.display = fill ? 'none' : '';
+      setRequired(document.getElementById('fuelVehicle'), !fill);
+      if (!fill) setRequired(document.getElementById('fuelNotes'), document.getElementById('fuelVehicle').value === 'Other');
+      refreshDestLines(fill);
       if (!trailer && noMeter.checked) noMeter.checked = false;
 
+      if (fill) {
+        setRequired(km, false); setRequired(hours, false);
+        km.value = ''; hours.value = '';
+        kmBox.style.display = 'none'; hoursBox.style.display = 'none';
+        noMeterBox.style.display = 'none'; noMeter.checked = false;
+        note.textContent = '';
+        return;
+      }
+      km.disabled = false; hours.disabled = false;
       if (!trailer) {
         noMeterBox.style.display = 'none';
         applyMeter(asset, kmBox, hoursBox, km, hours, note);
@@ -3994,14 +4194,11 @@
         '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
         '<option value="Other">Other</option></optgroup>';
       if (previous && Array.prototype.some.call(select.options, function (o) { return o.value === previous; })) select.value = previous;
-      const dest = document.getElementById('fuelDest');
-      if (dest) {
+      document.querySelectorAll('#fuelDestLines .dest-machine').forEach(function (dest) {
         const prevDest = dest.value;
-        dest.innerHTML = '<option value="">Select the machine</option>' + groupedAssetOptions(assets) +
-          '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
-          '<option value="Other">Other</option></optgroup>';
+        dest.innerHTML = destOptionsHtml();
         if (prevDest && Array.prototype.some.call(dest.options, function (o) { return o.value === prevDest; })) dest.value = prevDest;
-      }
+      });
       fuelVehicleChanged();
     }
 
@@ -4194,7 +4391,7 @@
       const srcNote = document.getElementById('fuelSourceNote');
       srcNote.style.display = isTrailerKind(kind) ? '' : 'none';
       srcNote.textContent = kind === 'trailerFill'
-        ? 'The diesel trailer is being filled from the farm bowser, so the bowser meter readings are used. Choose the machine the diesel is going to below.'
+        ? 'The diesel trailer is being filled from the farm bowser, so the bowser meter readings are used. Add each machine the diesel is going to below, with its litres and hour meter.'
         : (kind === 'trailerOut' ? 'Diesel taken from the diesel trailer and put into a machine. No bowser meter reading.' : '');
       if (!bowser) {
         resetFuelOpening();
@@ -4418,6 +4615,7 @@
         else if (litres > FUEL_MAX_LITRES) note.textContent = 'That is ' + litres + ' L – check the readings.';
         document.getElementById('fuelLitres').value = litres > 0 && litres <= FUEL_MAX_LITRES ? litres : '';
       }
+      if (fuelSourceKind() === 'trailerFill') updateFuelMeterBoxes();
     }
 
     function setupFuelSignature() {
@@ -4516,6 +4714,7 @@
       if (type === 'fuel') {
         clearFuelSignature();
         document.getElementById('fuelNoMeter').checked = false;
+        resetDestLines();
         resetFuelOpening();
         fuelVehicleChanged();
         fuelTypeChanged();

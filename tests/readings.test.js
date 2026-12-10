@@ -249,5 +249,46 @@ check('rebuild: Irrigation still unmatched', gsum.unmatched['Other'] >= 1, gsum)
 const again = JSON.stringify(GR.rows); G.sandbox.rebuildCurrentReadings(G.ss);
 check('rebuild is stable', JSON.stringify(GR.rows) === again);
 
+// ---- diesel trailer filled into SEVERAL machines: every machine's reading reaches Current Readings ----
+const M = load(); M.props.KINAGIN_TOKEN = 'k';
+M.get({ action: 'assets', token: 'k' });
+M.sheets['Assets'].rows = [['Asset ID', 'Name', 'Type', 'Group', 'Rego', 'Register Status', 'Selectable', 'Uses Fuel', 'Meter', 'Track Service'],
+  ['T5', 'John Deere 6110M', 'Tractor', 'Tractors', '', 'Active', 'Y', 'Y', 'hours', 'Y'],
+  ['v3', '2018 TOYOTA HILUX', 'Ute', 'Utes & cars', '505 ZQM', 'Active', 'Y', 'Y', 'km', 'Y'],
+  ['WS24', 'MS170 Chainsaw', 'Saw', 'Small engines', '', 'Active', 'Y', 'Y', 'none', 'Y'],
+  ['WS16', 'Pressure Washer', 'Pressure Washer', 'Small engines', '', 'Active', 'Y', 'Y', 'hours', 'Y']];
+M.sandbox.setupReadingsTab(M.ss);
+const MR = M.sheets['Current Readings']; const MH = MR.rows[0]; const mc = (h) => MH.indexOf(h);
+const mrow = (id) => MR.rows.find((x, i) => i > 0 && x[0] === id);
+const multi = { type: 'fuel', id: 900, token: 'k', date: '2026-12-10', fuelType: 'Diesel', fillSource: 'Diesel trailer – fill the trailer from the bowser', openingTotal: '1000', closingTotal: '1400', litres: '400',
+  operator: 'Ken Smith', timestamp: '2026-12-10T01:00:00.000Z', equipment: 'John Deere 6110M', assetId: 'T5', engineHours: '2460', odometer: '',
+  dieselTrailer: '2000l Diesel Trailer (OM30) – trailer filled from the bowser',
+  destinations: [{ assetId: 'T5', name: 'John Deere 6110M', litres: 120, reading: 2460, unit: 'h', meter: 'hours' },
+    { assetId: 'v3', name: '2018 TOYOTA HILUX', litres: 100, reading: '123456', unit: 'km', meter: 'km' },
+    { assetId: 'WS24', name: 'MS170 Chainsaw', litres: 80, reading: null, unit: 'h', meter: 'No meter installed' },
+    { assetId: 'WS16', name: 'Pressure Washer', litres: 100, reading: 88.5, unit: 'h', meter: 'hours' }] };
+const mres = M.post(multi);
+check('multi-machine trailer fill saved', mres.status === 'ok' && mres.service && mres.service.extra === 2, mres);
+const MF = M.sheets['Diesel & Petrol']; const MFH = MF.rows[0]; const mfr = MF.rows[MF.rows.length - 1];
+check('Destination Machines text is written by the Sheet when the phone did not send it', mfr[MFH.indexOf('Destination Machines')] === 'T5 John Deere 6110M – 120 L – 2460 h; v3 2018 TOYOTA HILUX – 100 L – 123456 km; WS24 MS170 Chainsaw – 80 L – No meter installed; WS16 Pressure Washer – 100 L – 88.5 h', mfr[MFH.indexOf('Destination Machines')]);
+check('Litres Split Check worked out by the Sheet: 400 = 400 matches', mfr[MFH.indexOf('Litres Split Check')] === 'Litres split matches fill (400 L)', mfr[MFH.indexOf('Litres Split Check')]);
+check('first machine T5 is the Asset ID / hours of the record', mfr[MFH.indexOf('Asset ID')] === 'T5' && mfr[MFH.indexOf('Engine Hours')] === 2460);
+check('Current Readings: the tractor (first machine) hours 2460', mrow('T5')[mc('Form Hours')] === 2460 && mrow('T5')[mc('Current Hours')] === 2460, mrow('T5'));
+check('Current Readings: the ute (second machine) km 123456', mrow('v3')[mc('Form km')] === 123456 && mrow('v3')[mc('Current km')] === 123456, mrow('v3'));
+check('Current Readings: the pressure washer (fourth machine) 88.5 h, entered by Ken', mrow('WS16')[mc('Form Hours')] === 88.5 && /Ken/.test(mrow('WS16')[mc('Form Entered By')]), mrow('WS16'));
+check('Current Readings: the chainsaw (no meter) has no reading', mrow('WS24')[mc('Form Hours')] === '' && mrow('WS24')[mc('Form km')] === '', mrow('WS24'));
+// a litres split that does not add up is saved and flagged
+M.post(Object.assign({}, multi, { id: 901, timestamp: '2026-12-10T02:00:00.000Z', openingTotal: '1400', closingTotal: '1500', litres: '100', destinations: [{ assetId: 'T5', name: 'John Deere 6110M', litres: 60, reading: 2470, unit: 'h', meter: 'hours' }], engineHours: '2470' }));
+const mfr2 = MF.rows[MF.rows.length - 1];
+check('litres split 60 of 100: saved and flagged by the Sheet', /^Litres split doesn't match fill: machines 60 L, bowser fill 100 L \(-40 L\)$/.test(mfr2[MFH.indexOf('Litres Split Check')]), mfr2[MFH.indexOf('Litres Split Check')]);
+// rebuild: wipe the Form columns, then read them back from the Diesel & Petrol rows (extra machines come from Destination Machines)
+['Form km', 'Form Hours', 'Form km Date', 'Form Hours Date', 'Form Entered By'].forEach((h) => MR.rows.forEach((x, i) => { if (i > 0) x[mc(h)] = ''; }));
+const msum = M.sandbox.rebuildCurrentReadings(M.ss);
+check('rebuild: ute km, washer hours and the tractor hours come back from the Sheet rows', mrow('v3')[mc('Form km')] === 123456 && mrow('WS16')[mc('Form Hours')] === 88.5 && mrow('T5')[mc('Form Hours')] === 2470 && mrow('WS24')[mc('Form Hours')] === '', { v3: mrow('v3'), ws16: mrow('WS16'), t5: mrow('T5'), msum });
+const msnap = JSON.stringify(MR.rows); M.sandbox.rebuildCurrentReadings(M.ss);
+check('rebuild with multi-machine rows is stable', JSON.stringify(MR.rows) === msnap);
+const parsed = M.sandbox.parseDestinationMachines('T6 Kubota M7040 – 120 L – 3,420 h; EX1 Sumitomo – 80 L – No meter installed; v3 Hilux - 5 L - 100 km');
+check('Destination Machines text parses back (also with a comma and a plain hyphen)', parsed.length === 3 && parsed[0].assetId === 'T6' && parsed[0].reading === 3420 && parsed[1].reading === null && parsed[1].name === 'Sumitomo' && parsed[2].unit === 'km', parsed);
+
 console.log(failures ? failures + ' FAILURE(S)' : 'ALL PASS');
 process.exit(failures ? 1 : 0);
