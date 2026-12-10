@@ -39,6 +39,11 @@
     .service-warn ul { margin: 8px 0 4px; padding-left: 18px; }
     .service-warn li { margin: 4px 0; }
     .service-warn .svc-tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,0.08); }
+    input.auto-filled { background: #eaf6ee; border-color: #2d6a4f; font-weight: 700; }
+    .meter-note { border-radius: 8px; padding: 10px 12px; margin: -6px 0 14px; font-size: 13px; }
+    .meter-note.auto { background: #eaf6ee; color: #1b4332; border: 1px solid #b7dcc4; }
+    .meter-note.warn { background: #fff6e0; color: #6a4b00; border: 1px solid #e0a800; }
+    .meter-note button { margin-top: 8px; padding: 8px 12px; font-size: 0.9rem; }
     .mini { background: #6c757d; margin-top: 0; padding: 8px 12px; width: auto; }
     .form-view { display: none; }
     .form-view.active { display: block; }
@@ -911,15 +916,16 @@
         </div>
         <div id="fuelMeterBox">
           <div class="row2">
-            <div class="field"><label>Bowser opening reading</label><input type="number" id="openingTotal" name="openingTotal" step="0.1" min="0" inputmode="decimal" required oninput="updateFuelLitres()"></div>
+            <div class="field"><label id="openingLabel">Bowser opening reading</label><input type="number" id="openingTotal" name="openingTotal" step="0.1" min="0" inputmode="decimal" required oninput="openingTyped()"></div>
             <div class="field"><label>Bowser closing reading</label><input type="number" id="closingTotal" name="closingTotal" step="0.1" min="0" inputmode="decimal" required oninput="updateFuelLitres()"></div>
           </div>
+          <div id="openingAutoBox" class="meter-note" style="display:none;" role="status"></div>
           <p class="note" id="fuelMeterNote" style="margin:-8px 0 12px;"></p>
         </div>
         <div class="field"><label>Litres</label><input type="number" id="fuelLitres" name="litres" step="0.1" min="0" inputmode="decimal" required></div>
         <div class="row2">
-          <div class="field" id="fuelKmBox"><label>Odometer, km (optional)</label><input type="number" id="fuelKm" name="odometer" min="0" step="1" inputmode="numeric"></div>
-          <div class="field" id="fuelHoursBox"><label>Engine hours (optional)</label><input type="number" id="fuelHours" name="engineHours" min="0" step="0.1" inputmode="decimal"></div>
+          <div class="field" id="fuelKmBox"><label>Odometer, km (optional)</label><input type="text" id="fuelKm" name="odometer" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-numonly="int" placeholder="numbers only"></div>
+          <div class="field" id="fuelHoursBox"><label>Engine hours (optional)</label><input type="text" id="fuelHours" name="engineHours" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
         </div>
         <p class="note" id="fuelReadingNote" style="margin:-8px 0 12px;"></p>
         <div class="field"><label>Filled By</label>
@@ -952,8 +958,8 @@
         <div class="field" id="serviceTypeOtherBox" style="display:none;"><label>Other service type</label><input type="text" name="serviceTypeOther" id="serviceTypeOther" placeholder="e.g. Hydraulic filter, Air filter, 500 h service"></div>
         <div class="field"><label>Date of service</label><input type="date" name="date" required></div>
         <div class="row2">
-          <div class="field" id="serviceKmBox"><label>Odometer, km (optional)</label><input type="number" id="serviceKm" name="odometer" min="0" step="1" inputmode="numeric"></div>
-          <div class="field" id="serviceHoursBox"><label>Engine hours (optional)</label><input type="number" id="serviceHours" name="engineHours" min="0" step="0.1" inputmode="decimal"></div>
+          <div class="field" id="serviceKmBox"><label>Odometer, km (optional)</label><input type="text" id="serviceKm" name="odometer" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-numonly="int" placeholder="numbers only"></div>
+          <div class="field" id="serviceHoursBox"><label>Engine hours (optional)</label><input type="text" id="serviceHours" name="engineHours" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
         </div>
         <p class="note" id="serviceReadingNote" style="margin:-8px 0 12px;"></p>
         <div class="field"><label>Work done</label><textarea name="workDone" required placeholder="e.g. Engine oil and filter changed, greased all points"></textarea></div>
@@ -1824,7 +1830,7 @@
       document.querySelectorAll('.success').forEach(function (el) { el.style.display = 'none'; });
       setDefaultDates(view);
       restoreCompletedBy(view);
-      if (id === 'fuel') { setupFuelSignature(); fuelSourceChanged(); fillFuelVehicles(); }
+      if (id === 'fuel') { setupFuelSignature(); fuelSourceChanged(); fillFuelVehicles(); refreshLastMeter(); }
       if (id === 'service') fillServiceAssets();
       if (id === 'spray') updateSprayEhd();
       if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
@@ -2706,6 +2712,10 @@
       if (type === 'fuel') {
         const fuelPick = form.elements['vehiclePick'];
         if (fuelPick.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
+        delete form.dataset.openingCheck;
+        delete form.dataset.meterGap;
+        const fuelReadingProblem = readingFormatProblem(form);
+        if (fuelReadingProblem) return fuelReadingProblem;
         const fuelAsset = pickedAsset(fuelPick);
         if (fuelAsset) {
           const meter = SVC.normMeter(fuelAsset.meter);
@@ -2724,11 +2734,23 @@
           const diff = Math.round((closing - opening) * 10) / 10;
           if (diff > FUEL_MAX_LITRES) return 'Closing minus opening is ' + diff + ' L, more than ' + FUEL_MAX_LITRES + ' L. Check both meter readings.';
           if (Math.abs(diff - litres) > 0.5 && !confirm('Litres (' + litres + ') does not match closing minus opening (' + diff + '). Save anyway?')) return 'cancel';
-          const last = lastBowserClosing(form.elements['fuelType'].value);
-          if (last !== null && Math.abs(opening - last) > 0.5) {
-            const gap = Math.round((opening - last) * 10) / 10;
-            if (!confirm('The last bowser closing reading saved on this phone was ' + last + '. This opening reading is ' + opening + ' (gap ' + gap + ' L). Save anyway?')) return 'cancel';
-            form.dataset.meterGap = String(gap);
+          if (form.elements['fuelType'].value === 'Diesel') {
+            // Diesel: the opening should be the last diesel closing (filled in by the form). Anything else is flagged in the Sheet.
+            const info = lastDieselClosing();
+            const check = openingCheckFor(opening, info, fuelOpening.auto && !fuelOpening.manual);
+            if (/^Manually changed|^Last closing looked wrong/.test(check)) {
+              const gapMsg = info ? ' Last diesel closing reading: ' + info.closing + (info.suspect ? ' (that record looks wrong)' : '') + '. This opening reading: ' + opening + '.' : '';
+              if (!confirm('The opening reading is not the same as the last closing reading.' + gapMsg + ' It will be marked for Chris to check in the Sheet. Save anyway?')) return 'cancel';
+              if (info && !info.suspect) form.dataset.meterGap = String(Math.round((opening - info.closing) * 10) / 10);
+            }
+            form.dataset.openingCheck = check;
+          } else {
+            const last = lastBowserClosing(form.elements['fuelType'].value);
+            if (last !== null && Math.abs(opening - last) > 0.5) {
+              const gap = Math.round((opening - last) * 10) / 10;
+              if (!confirm('The last bowser closing reading saved on this phone was ' + last + '. This opening reading is ' + opening + ' (gap ' + gap + ' L). Save anyway?')) return 'cancel';
+              form.dataset.meterGap = String(gap);
+            }
           }
         }
         if (!fuelSignatureHasInk()) return 'Please sign before saving.';
@@ -2743,6 +2765,8 @@
       if (type === 'service') {
         const svcAsset = pickedAsset(form.elements['assetPick']);
         if (!svcAsset) return 'Choose the vehicle or machine.';
+        const svcReadingProblem = readingFormatProblem(form);
+        if (svcReadingProblem) return svcReadingProblem;
         const svcMeter = SVC.normMeter(svcAsset.meter);
         if (svcMeter === 'km' && SVC.num(form.elements['odometer'].value) === null) return 'Enter the odometer (km) at the service.';
         if (svcMeter === 'hours' && SVC.num(form.elements['engineHours'].value) === null) return 'Enter the engine hours at the service.';
@@ -2845,6 +2869,9 @@
         record.hours = [record.odometer ? record.odometer + ' km' : '', record.engineHours ? record.engineHours + ' h' : ''].filter(Boolean).join(' / ');
         record.meterGap = form.dataset.meterGap || '';
         delete form.dataset.meterGap;
+        // Diesel from the farm bowser: was the opening the last closing? (blank for petrol, jerry cans and service stations)
+        record.openingCheck = record.fillSource === 'Farm bowser' ? (form.dataset.openingCheck || '') : '';
+        delete form.dataset.openingCheck;
         record.signature = document.getElementById('fuelSignature').toDataURL('image/jpeg', 0.6);
         const pick = record.vehiclePick || '';
         delete record.vehiclePick;
@@ -3272,9 +3299,9 @@
     markLockedTiles();
     refreshUsers();
     refreshEmployees();
-    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); });
+    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); refreshLastMeter(); });
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); }
+      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); refreshLastMeter(); }
     });
 
     // ---- Sync: every record is kept on the phone and retried until the sheet confirms it ----
@@ -4026,14 +4053,213 @@
       setRequired(document.getElementById('openingTotal'), bowser);
       setRequired(document.getElementById('closingTotal'), bowser);
       if (!bowser) {
+        resetFuelOpening();
         document.getElementById('openingTotal').value = '';
         document.getElementById('closingTotal').value = '';
         document.getElementById('fuelMeterNote').textContent = '';
+        applyDieselOpening();
       } else {
-        const last = lastBowserClosing(document.querySelector('#fuel form').elements['fuelType'].value);
+        applyDieselOpening();
+        const type = document.querySelector('#fuel form').elements['fuelType'].value;
+        const last = lastBowserClosing(type);
         const opening = document.getElementById('openingTotal');
-        if (last !== null && !opening.value) opening.placeholder = 'Last closing on this phone: ' + last;
+        if (type !== 'Diesel' && last !== null && !opening.value) opening.placeholder = 'Last closing on this phone: ' + last;
+        else if (type === 'Diesel') opening.placeholder = '';
       }
+    }
+
+    // ---- Diesel opening reading = the last diesel closing reading (Apps Script v9) ----
+    // fuelOpening.auto: the opening was filled in by the form. manual: the worker unlocked it / typed it.
+    const LAST_METER_KEY = 'kinaginLastMeter';
+    let fuelOpening = { auto: false, manual: false, last: null };
+
+    function resetFuelOpening() {
+      fuelOpening = { auto: false, manual: false, last: null };
+      const input = document.getElementById('openingTotal');
+      if (input) { input.readOnly = false; input.classList.remove('auto-filled'); }
+      const box = document.getElementById('openingAutoBox');
+      if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+      const label = document.getElementById('openingLabel');
+      if (label) label.textContent = 'Bowser opening reading';
+    }
+
+    // The newest diesel bowser closing: from this phone's records and the copy of the Sheet's answer, whichever is newer.
+    // Returns { closing, suspect, source, date, by } or null when nothing is known.
+    function lastDieselClosing() {
+      const candidates = [];
+      loadRecords().forEach(function (r) {
+        if (r.type !== 'fuel' || r.fuelType !== 'Diesel' || r.fillSource === 'Jerry can / drum' || r.fillSource === 'Service station') return;
+        const closing = parseFloat(r.closingTotal);
+        if (r.closingTotal === '' || r.closingTotal === undefined || isNaN(closing)) return;
+        const opening = parseFloat(r.openingTotal);
+        const diff = closing - opening;
+        const t = Date.parse(r.timestamp || '') || 0;
+        candidates.push({ closing: closing, suspect: !isNaN(diff) && (diff < 0 || diff > FUEL_MAX_LITRES), time: t, source: 'this phone', date: r.date || '', by: r.operator || '' });
+      });
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(LAST_METER_KEY) || 'null'); } catch (e) {}
+      if (cached && cached.url === getSyncUrl() && cached.diesel && typeof cached.diesel.closing === 'number') {
+        const d = cached.diesel;
+        candidates.push({ closing: d.closing, suspect: !!d.suspect, time: Date.parse(d.timestamp || '') || 0, source: 'the Google Sheet', date: d.date || '', by: d.by || '' });
+      }
+      if (!candidates.length) return null;
+      candidates.sort(function (a, b) { return b.time - a.time; });
+      return candidates[0];
+    }
+
+    // Same words as the Sheet's script (openingCheckText in GoogleAppsScript.js).
+    function openingCheckFor(opening, info, auto) {
+      const fmt = function (n) { return String(Math.round(n * 10) / 10); };
+      if (info && info.suspect) return 'Last closing looked wrong (' + fmt(info.closing) + ') - opening typed by hand';
+      if (!info) return 'No previous closing';
+      if (Math.abs(opening - info.closing) <= 0.5) return auto ? 'Auto from last closing' : 'Matches last closing';
+      return 'Manually changed (last closing was ' + fmt(info.closing) + ')';
+    }
+
+    function niceShortDate(ymd) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || '');
+      if (!m) return '';
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return Number(m[3]) + ' ' + months[Number(m[2]) - 1];
+    }
+
+    // Fills in (or unlocks) the opening reading for diesel from the bowser. Safe to call any time.
+    function applyDieselOpening() {
+      const form = document.querySelector('#fuel form');
+      const input = document.getElementById('openingTotal');
+      const box = document.getElementById('openingAutoBox');
+      const label = document.getElementById('openingLabel');
+      if (!form || !input || !box) return;
+      const diesel = form.elements['fuelType'].value === 'Diesel' && document.getElementById('fuelSource').value === 'Farm bowser';
+      if (!diesel) {
+        if (fuelOpening.auto && !fuelOpening.manual) input.value = '';
+        const hadManual = fuelOpening.manual;
+        resetFuelOpening();
+        fuelOpening.manual = hadManual && !!input.value;
+        updateFuelLitres();
+        return;
+      }
+      const info = lastDieselClosing();
+      if (fuelOpening.manual) {
+        input.readOnly = false;
+        input.classList.remove('auto-filled');
+        label.textContent = 'Bowser opening reading (typed by hand)';
+        box.className = 'meter-note warn';
+        box.innerHTML = '<strong>Typed by hand.</strong> ' + (info && !info.suspect ? 'The last closing reading was ' + esc(String(info.closing)) + '. ' : '') +
+          'If it is not the same, this record is marked for Chris to check.';
+        box.style.display = 'block';
+        return;
+      }
+      if (info && !info.suspect) {
+        input.value = String(info.closing);
+        input.readOnly = true;
+        input.classList.add('auto-filled');
+        fuelOpening.auto = true;
+        fuelOpening.last = info.closing;
+        label.textContent = 'Bowser opening reading (filled in for you)';
+        const when = [niceShortDate(info.date), info.by].filter(Boolean).join(', ');
+        box.className = 'meter-note auto';
+        box.innerHTML = 'Filled in from the last diesel closing reading (' + esc(String(info.closing)) + (when ? ', ' + esc(when) : '') + ', from ' + esc(info.source) + '). ' +
+          'Check it matches the bowser meter.<br><button type="button" class="secondary" onclick="unlockOpening()">The meter shows something different – I will type it</button>';
+        box.style.display = 'block';
+      } else {
+        if (fuelOpening.auto) input.value = '';
+        input.readOnly = false;
+        input.classList.remove('auto-filled');
+        fuelOpening.auto = false;
+        label.textContent = 'Bowser opening reading (type it)';
+        box.className = 'meter-note warn';
+        box.innerHTML = info && info.suspect
+          ? '<strong>The last diesel record does not add up</strong> (closing ' + esc(String(info.closing)) + '), so it was not filled in. Read the opening from the bowser meter and type it. It is marked for Chris to check.'
+          : '<strong>No earlier diesel closing reading found.</strong> Read the opening from the bowser meter and type it. It is marked for Chris to check.';
+        box.style.display = 'block';
+      }
+      updateFuelLitres();
+    }
+
+    function unlockOpening() {
+      const input = document.getElementById('openingTotal');
+      fuelOpening.manual = true;
+      fuelOpening.auto = false;
+      applyDieselOpening();
+      try { input.focus(); input.select(); } catch (e) {}
+    }
+
+    function openingTyped() {
+      // Typing into the opening box (only possible once it is unlocked) means it was entered by hand.
+      if (!document.getElementById('openingTotal').readOnly && document.querySelector('#fuel form').elements['fuelType'].value === 'Diesel') {
+        fuelOpening.manual = true;
+        fuelOpening.auto = false;
+        document.getElementById('openingTotal').classList.remove('auto-filled');
+      }
+      updateFuelLitres();
+    }
+
+    // Asks the Sheet for the newest diesel closing (?action=lastmeter) and keeps the answer for offline use.
+    let lastMeterRefreshing = false;
+    async function refreshLastMeter() {
+      const url = getSyncUrl();
+      if (!url || lastMeterRefreshing) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      lastMeterRefreshing = true;
+      try {
+        const token = getSyncToken();
+        const query = 'action=lastmeter' + (token ? '&token=' + encodeURIComponent(token) : '');
+        let data = null;
+        try {
+          const res = await fetch(url + (url.indexOf('?') === -1 ? '?' : '&') + query);
+          data = JSON.parse(await res.text());
+        } catch (e) {
+          try { data = await jsonp(url, token ? { action: 'lastmeter', token: token } : { action: 'lastmeter' }, 15000); } catch (e2) { data = null; }
+        }
+        noteKeyReply(data);
+        // An older script (before version 9) answers without 'diesel': keep what the phone has.
+        if (data && data.status === 'ok' && data.diesel && typeof data.diesel === 'object') {
+          const d = data.diesel;
+          const keep = { closing: typeof d.closing === 'number' ? d.closing : null, suspect: !!d.suspect, date: String(d.date || ''), timestamp: String(d.timestamp || ''), by: String(d.by || '') };
+          if (keep.closing !== null) {
+            try { localStorage.setItem(LAST_METER_KEY, JSON.stringify({ url: url, diesel: keep, fetchedAt: Date.now() })); } catch (e) {}
+          }
+          applyDieselOpening();
+        }
+      } finally {
+        lastMeterRefreshing = false;
+      }
+    }
+
+    // Digits only in the km and hours boxes (hours may have one decimal point). Also cleans pasted text.
+    function cleanNumericInput(el) {
+      const decimal = el.getAttribute('data-numonly') === 'decimal';
+      const before = el.value;
+      let out = decimal ? before.replace(/,/g, '.').replace(/[^0-9.]/g, '') : before.replace(/[^0-9]/g, '');
+      if (decimal) {
+        const dot = out.indexOf('.');
+        if (dot !== -1) out = out.slice(0, dot + 1) + out.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+      }
+      out = out.slice(0, decimal ? 10 : 8); // a km / hours reading is never longer than this
+      if (out !== before) el.value = out;
+    }
+    document.addEventListener('input', function (ev) {
+      if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-numonly')) cleanNumericInput(ev.target);
+    });
+    document.addEventListener('beforeinput', function (ev) {
+      const el = ev.target;
+      // One typed character that is not allowed is dropped; longer text (autocomplete, paste) is cleaned by the input handler instead.
+      if (!el || !el.getAttribute || !el.getAttribute('data-numonly') || ev.inputType !== 'insertText' || !ev.data || ev.data.length !== 1) return;
+      const allowed = el.getAttribute('data-numonly') === 'decimal' ? /^[0-9.,]+$/ : /^[0-9]+$/;
+      if (!allowed.test(ev.data)) ev.preventDefault();
+    });
+    document.addEventListener('change', function (ev) {
+      const el = ev.target;
+      if (el && el.getAttribute && el.getAttribute('data-numonly') === 'decimal' && /\.$/.test(el.value)) el.value = el.value.slice(0, -1);
+    });
+
+    // '' when the km / hours boxes hold plain numbers, else a message for the worker.
+    function readingFormatProblem(form) {
+      const km = form.elements['odometer'], hours = form.elements['engineHours'];
+      if (km && String(km.value).trim() !== '' && !/^\d+$/.test(String(km.value).trim())) return 'The odometer must be numbers only, with no letters (for example 123456, not 123456 km).';
+      if (hours && String(hours.value).trim() !== '' && !/^\d+(\.\d+)?$/.test(String(hours.value).trim())) return 'The engine hours must be numbers only, with no letters (for example 4521.5, not 4521 hrs).';
+      return '';
     }
 
     function updateFuelLitres() {
@@ -4144,6 +4370,7 @@
       }
       if (type === 'fuel') {
         clearFuelSignature();
+        resetFuelOpening();
         fuelVehicleChanged();
         fuelSourceChanged();
         let warnings = [];

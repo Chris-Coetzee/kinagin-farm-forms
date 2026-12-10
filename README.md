@@ -216,6 +216,9 @@ Diesel & Petrol
 - Closing must be at least opening; an unmoved meter is rejected; litres that do not match closing minus opening need confirming.
 - Litres over 1,500 L are blocked (this stops entries like 823,004 L).
 - A gap between this opening reading and the last closing reading on the phone needs confirming and is saved as **Meter Gap (L)**.
+- **Diesel opening reading is filled in for you** (cache `kinagin-v23`, Apps Script version 9): choosing Diesel + Farm bowser fills the opening with the last diesel closing reading, locked and green. The phone gets it from the Sheet (`?action=lastmeter`, needs the sync key), uses its own newest saved record if that is newer, and keeps the last answer for when there is no signal. A button, "The meter shows something different – I will type it", unlocks the box. Petrol is not filled in (its readings are not one continuous meter).
+- The Sheet's new **Opening Check** column (end of the *Diesel & Petrol* tab, orange when it needs a look): `Auto from last closing` and `Matches last closing` are fine. `Manually changed (last closing was 93760)`, `No previous closing` and `Last closing looked wrong (914374) - opening typed by hand` are highlighted. Records from an older phone app get `Checked by Sheet: ...` instead. Kinagin menu: **Set up fuel meter check** (highlight) and **Check diesel openings (all records)** (fills the blank older rows).
+- Odometer and engine hours take **numbers only** (digits; hours may have one decimal point), with a number keypad on phones. Letters are stripped as they are typed or pasted, and the form refuses to save if any are left. The script also stores Odometer, Engine Hours, Opening/Closing Total and Litres as plain numbers (letters like "km" are removed and a note is added to Notes). The Machinery Service form works the same way.
 - Separate odometer (km) and engine hours fields; the old Hours/Odo column still gets both.
 
 Other forms

@@ -544,6 +544,7 @@
         col('Opening', ['Opening Total', 'openingTotal'], true),
         col('Closing', ['Closing Total', 'closingTotal'], true),
         col('Meter gap (L)', ['Meter Gap (L)', 'meterGap'], true),
+        col('Opening check', ['Opening Check', 'openingCheck']),
         col('Hours / odo', ['Hours/Odo', 'hours']),
         col('Service warning', ['Service Warning', 'serviceWarning']),
         col('Filled by', ['Filled By', 'operator']),
@@ -1125,6 +1126,7 @@
         map['Signature'] = g('signature'); map['Filled From'] = g('fillSource');
         map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours');
         map['Meter Gap (L)'] = g('meterGap');
+        map['Opening Check'] = g('openingCheck');
         map['Asset ID'] = g('assetId'); map['Service Warning'] = g('serviceWarning');
       } else if (type === 'service') {
         map['Asset ID'] = g('assetId'); map['Asset'] = g('assetName'); map['Service Type'] = g('serviceType');

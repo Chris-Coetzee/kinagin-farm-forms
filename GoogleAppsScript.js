@@ -77,11 +77,22 @@
  *  - Kinagin menu: 'Set up Current Readings tab' and 'Rebuild readings from fuel records'.
  *  - ?action=assets also returns 'readings'. ?ping=1 reports readings:true.
  *
+ * Version 9 (diesel opening meter + number-only readings):
+ *  - GET ?action=lastmeter (sync key needed) returns the most recent Diesel record's Closing Total, so the
+ *    fuel form can fill in the next Opening reading by itself. ?ping=1 reports lastMeter:true.
+ *  - 'Diesel & Petrol' gets an 'Opening Check' column at the end: 'Auto from last closing', 'Matches last
+ *    closing', 'Manually changed (last closing was X)', 'No previous closing', ... Anything that is not
+ *    Auto/Matches is highlighted orange. If an older phone app sends no check, the Sheet works it out itself.
+ *  - Kinagin menu: 'Set up fuel meter check' (re-applies the highlight) and 'Check diesel openings (all records)'
+ *    (fills the Opening Check column for older rows that are still blank).
+ *  - Odometer, Engine Hours, Opening/Closing Total and Litres are stored as plain numbers: letters such as
+ *    "km" or "hrs" are stripped (a note is added to the record's Notes when something was removed).
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 8;
+var SCRIPT_VERSION = 9;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -262,6 +273,10 @@ var V6_FIELDS = {
 // Version 7: the active ingredient and chemical group of each spray product (joined with '; ' like Products)
 var V7_FIELDS = {
   spray: [['Active Ingredients', 'activeIngredient'], ['Chemical Groups', 'chemGroup']]
+};
+// Version 9: was the diesel Opening Total the last Closing Total? (see the Version 9 notes)
+var V9_FIELDS = {
+  fuel: [['Opening Check', 'openingCheck']]
 };
 
 // ---- Version 7: spray product list (Chemicals tab) ----
@@ -650,6 +665,8 @@ function onOpen() {
       .addItem('Set up Current Readings tab', 'setupReadingsMenu')
       .addItem('Rebuild readings from fuel records', 'rebuildReadingsMenu')
       .addItem('Set up Chemicals tab', 'ensureChemicalsSheet')
+      .addItem('Set up fuel meter check', 'setupFuelMeterCheck')
+      .addItem('Check diesel openings (all records)', 'backfillOpeningChecks')
       .addToUi();
   } catch (err) {}
   try {
@@ -1274,6 +1291,220 @@ function svcMessage(row, result) {
 }
 // ==== SERVICE-DUE SHARED END ====
 
+// ==== Version 9: diesel opening meter + number-only readings ====
+
+var FUEL_SHEET_NAME = 'Diesel & Petrol';
+var OPENING_CHECK_HEADING = 'Opening Check';
+var FUEL_MAX_LITRES = 1500; // keep in step with FUEL_MAX_LITRES in index.html
+
+/**
+ * Turns whatever was typed into a plain number: "1,234.5 hrs" -> 1234.5, "123km" -> 123, "abc" -> ''.
+ * Returns { value: number|'' , changed: true when letters/extra text had to be thrown away }.
+ */
+function cleanNumberText(v) {
+  if (v === null || v === undefined || v === '') return { value: '', changed: false };
+  if (typeof v === 'number') return { value: isFinite(v) ? v : '', changed: !isFinite(v) };
+  var raw = String(v).trim();
+  if (raw === '') return { value: '', changed: false };
+  var m = raw.replace(/[,\s]/g, '').match(/\d+(\.\d+)?/);
+  if (!m) return { value: '', changed: true };
+  var n = Number(m[0]);
+  var plain = /^\d+(\.\d+)?$/.test(raw);
+  return { value: n, changed: !plain };
+}
+
+/** Odometer, engine hours and the bowser readings are numbers only (fuel and service records). */
+function cleanReadingFields(type, data) {
+  var fields = type === 'fuel' ? ['odometer', 'engineHours', 'openingTotal', 'closingTotal', 'litres']
+    : (type === 'service' ? ['odometer', 'engineHours'] : []);
+  var notes = [];
+  fields.forEach(function (f) {
+    if (data[f] === undefined) return;
+    var r = cleanNumberText(data[f]);
+    if (r.changed) notes.push(f + ' "' + String(data[f]).slice(0, 30) + '" stored as ' + (r.value === '' ? 'blank' : r.value));
+    data[f] = r.value;
+  });
+  if (notes.length) data.notes = ((data.notes ? data.notes + ' ' : '') + '[Reading cleaned: ' + notes.join('; ') + ']').trim();
+  if (type === 'fuel' && (data.odometer !== undefined || data.engineHours !== undefined)) {
+    data.hours = [data.odometer !== '' && data.odometer !== undefined ? data.odometer + ' km' : '',
+      data.engineHours !== '' && data.engineHours !== undefined ? data.engineHours + ' h' : ''].filter(String).join(' / ');
+  }
+}
+
+function timeOfStamp(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return v.getTime();
+  var t = Date.parse(String(v || ''));
+  return isNaN(t) ? null : t;
+}
+
+/** Diesel records taken from the farm bowser, newest first: [{ opening, closing, time, ... }]. Reads only the columns it needs. */
+function readDieselBowserRows(sheet, maxRows) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { rows: [], headers: [] };
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  var col = function (name) { return headers.indexOf(name) + 1; };
+  var cTs = col('Timestamp'), cDate = col('Date'), cType = col('Fuel Type'), cOpen = col('Opening Total'), cClose = col('Closing Total');
+  var cFrom = col('Filled From'), cEquip = col('Vehicle') || col('Equipment'), cBy = col('Filled By'), cNotes = col('Notes');
+  if (!cType || !cOpen || !cClose) return { rows: [], headers: headers };
+  var first = Math.max(2, lastRow - (maxRows || 400) + 1);
+  var n = lastRow - first + 1;
+  var read = function (c) {
+    if (!c) return null;
+    return sheet.getRange(first, c, n, 1).getValues();
+  };
+  var ts = read(cTs), dt = read(cDate), ty = read(cType), op = read(cOpen), cl = read(cClose), fr = read(cFrom), eq = read(cEquip), by = read(cBy), nt = read(cNotes);
+  var out = [];
+  for (var i = 0; i < n; i++) {
+    if (String(ty[i][0] || '').trim().toLowerCase() !== 'diesel') continue;
+    var from = fr ? String(fr[i][0] || '').trim() : '';
+    if (from && from !== 'Farm bowser') continue;
+    var closing = svcNum(cl[i][0]), opening = svcNum(op[i][0]);
+    if (closing === null) continue;
+    if (nt && /\btest\b/i.test(String(nt[i][0] || ''))) continue;
+    out.push({
+      rowNumber: first + i, index: i, opening: opening, closing: closing,
+      time: ts ? timeOfStamp(ts[i][0]) : null,
+      date: dt ? svcYmd(dt[i][0]) : '', equipment: eq ? String(eq[i][0] || '') : '', by: by ? String(by[i][0] || '') : '',
+      timestamp: ts ? (Object.prototype.toString.call(ts[i][0]) === '[object Date]' ? ts[i][0].toISOString() : String(ts[i][0] || '')) : ''
+    });
+  }
+  // Newest first by the time the phone saved the record (late-synced records land lower in the Sheet); sheet order breaks ties.
+  out.sort(function (a, b) {
+    var ta = a.time === null ? -1 : a.time, tb = b.time === null ? -1 : b.time;
+    if (ta !== tb) return tb - ta;
+    return b.index - a.index;
+  });
+  return { rows: out, headers: headers };
+}
+
+/** A closing that fits the record around it: not below its own opening and not more than a tank-full of difference. */
+function plausibleDieselRow(r) {
+  if (r.opening === null) return true;
+  var diff = r.closing - r.opening;
+  return diff >= 0 && diff <= FUEL_MAX_LITRES;
+}
+
+/**
+ * GET ?action=lastmeter: the most recent diesel closing reading.
+ * suspect:true = the newest diesel record does not add up (closing below its opening, or a gap over 1500 L), so the
+ * phone must not fill it in; lastGood is the newest closing that does add up.
+ */
+function lastDieselMeter(ss) {
+  var sheet = ss.getSheetByName(FUEL_SHEET_NAME);
+  if (!sheet) return { closing: null };
+  var rows = readDieselBowserRows(sheet, 400).rows;
+  if (!rows.length) return { closing: null };
+  var latest = rows[0];
+  var info = { closing: latest.closing, opening: latest.opening, date: latest.date, timestamp: latest.timestamp,
+    equipment: latest.equipment, by: latest.by, suspect: !plausibleDieselRow(latest) };
+  if (info.suspect) {
+    for (var i = 1; i < rows.length; i++) {
+      if (plausibleDieselRow(rows[i])) { info.lastGood = rows[i].closing; info.lastGoodDate = rows[i].date; break; }
+    }
+  }
+  return info;
+}
+
+function fmtMeter(n) {
+  return String(Math.round(n * 10) / 10);
+}
+
+/** The wording shared by the phone and the Sheet. last = number|null, suspect = the last record looked wrong. */
+function openingCheckText(opening, last, suspect, auto) {
+  if (suspect) return 'Last closing looked wrong (' + fmtMeter(last) + ') - opening typed by hand';
+  if (last === null || last === undefined) return 'No previous closing';
+  if (Math.abs(opening - last) <= 0.5) return auto ? 'Auto from last closing' : 'Matches last closing';
+  return 'Manually changed (last closing was ' + fmtMeter(last) + ')';
+}
+
+/** For a record that arrives without a check (older phone app): compare with the newest diesel closing saved BEFORE it. */
+function sheetOpeningCheck(sheet, headers, data) {
+  if (String(data.fuelType || '').toLowerCase() !== 'diesel' || data.fillSource !== 'Farm bowser') return '';
+  var opening = svcNum(data.openingTotal);
+  if (opening === null) return '';
+  var rows = readDieselBowserRows(sheet, 400).rows;
+  var when = timeOfStamp(data.timestamp);
+  var prior = rows.filter(function (r) { return when === null || r.time === null || r.time < when; });
+  if (!prior.length) return 'Checked by Sheet: ' + openingCheckText(opening, null, false, false);
+  var latest = prior[0];
+  return 'Checked by Sheet: ' + openingCheckText(opening, latest.closing, !plausibleDieselRow(latest), false);
+}
+
+/** Orange background on any Opening Check that is not 'Auto...' or 'Matches...'. Safe to run again. */
+function highlightOpeningCheck(sheet) {
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  var c = headers.indexOf(OPENING_CHECK_HEADING) + 1;
+  if (!c) return false;
+  var letter = '';
+  for (var n = c; n > 0; n = Math.floor((n - 1) / 26)) letter = String.fromCharCode(65 + ((n - 1) % 26)) + letter;
+  var marker = 'N("kinaginopeningcheck")';
+  var formula = '=AND(' + marker + '=0,LEN($' + letter + '2)>0,LEFT($' + letter + '2,4)<>"Auto",LEFT($' + letter + '2,7)<>"Matches",ISERROR(SEARCH("Checked by Sheet: Matches",$' + letter + '2)),ISERROR(SEARCH("Checked by Sheet: Auto",$' + letter + '2)))';
+  var kept = (sheet.getConditionalFormatRules() || []).filter(function (r) {
+    try { return r.getBooleanCondition().getCriteriaValues().join('').indexOf('kinaginopeningcheck') === -1; } catch (e) { return true; }
+  });
+  var rule = SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied(formula)
+    .setBackground('#fcd5a5').setFontColor('#7a3b00').setBold(true)
+    .setRanges([sheet.getRange(2, c, Math.max(sheet.getMaxRows() - 1, 1), 1)])
+    .build();
+  kept.push(rule);
+  sheet.setConditionalFormatRules(kept);
+  return true;
+}
+
+/** Menu: make sure the fuel tab has the Opening Check column and the orange highlight. */
+function setupFuelMeterCheck() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(FUEL_SHEET_NAME);
+  var msg;
+  if (!sheet) {
+    msg = 'There is no Diesel & Petrol tab yet. It is created by the first fuel record.';
+  } else {
+    var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+    if (headers.indexOf(OPENING_CHECK_HEADING) === -1) {
+      sheet.getRange(1, headers.length + 1, 1, 1).setValues([[OPENING_CHECK_HEADING]]).setFontWeight('bold');
+    }
+    highlightOpeningCheck(sheet);
+    msg = 'Done. Opening Check is highlighted orange when a diesel opening reading was typed by hand or had no earlier closing.';
+  }
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
+  return msg;
+}
+
+/** Menu: fill the Opening Check column for diesel bowser rows where it is still blank (oldest first, each against the one before it). */
+function backfillOpeningChecks() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(FUEL_SHEET_NAME);
+  if (!sheet) return 0;
+  setupFuelMeterCheck_quiet(sheet);
+  var data = readDieselBowserRows(sheet, 5000);
+  var headers = data.headers;
+  var cCheck = headers.indexOf(OPENING_CHECK_HEADING) + 1;
+  if (!cCheck) return 0;
+  var chrono = data.rows.slice().reverse(); // oldest first
+  var checks = sheet.getRange(2, cCheck, Math.max(sheet.getLastRow() - 1, 1), 1).getValues();
+  var filled = 0;
+  for (var i = 0; i < chrono.length; i++) {
+    var r = chrono[i];
+    if (String(checks[r.rowNumber - 2][0] || '') !== '' || r.opening === null) continue;
+    var prev = i > 0 ? chrono[i - 1] : null;
+    var text = 'Checked by Sheet: ' + openingCheckText(r.opening, prev ? prev.closing : null, prev ? !plausibleDieselRow(prev) : false, false);
+    sheet.getRange(r.rowNumber, cCheck, 1, 1).setValue(text);
+    filled++;
+  }
+  try { SpreadsheetApp.getUi().alert('Filled the Opening Check for ' + filled + ' diesel record(s).'); } catch (e) {}
+  return filled;
+}
+
+function setupFuelMeterCheck_quiet(sheet) {
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  if (headers.indexOf(OPENING_CHECK_HEADING) === -1) {
+    sheet.getRange(1, headers.length + 1, 1, 1).setValues([[OPENING_CHECK_HEADING]]).setFontWeight('bold');
+  }
+  try { highlightOpeningCheck(sheet); } catch (e) {}
+}
+// ==== end Version 9 ====
+
 // Version 5: the sync key is required. Returns null when the key is right, else an error object.
 function keyProblem(provided) {
   var expected = PropertiesService.getScriptProperties().getProperty('KINAGIN_TOKEN');
@@ -1333,6 +1564,9 @@ function doPost(e) {
       delete data.authName;
     }
 
+    // Version 9: readings are numbers only (letters like "km" are stripped).
+    cleanReadingFields(type, data);
+
     if (data.photo) data.photo = storeImage(data.photo, type + '-' + (data.id || Date.now()) + '.jpg');
     if (data.signature) data.signature = storeImage(data.signature, 'signature-' + (data.id || Date.now()) + '.jpg');
 
@@ -1342,7 +1576,9 @@ function doPost(e) {
 
     var wanted = getHeadersForType(type);
     var headers;
+    var newCheckColumn = false;
     if (sheet.getLastRow() === 0) {
+      newCheckColumn = wanted.indexOf('Opening Check') !== -1;
       sheet.appendRow(wanted);
       sheet.getRange(1, 1, 1, wanted.length).setFontWeight('bold');
       sheet.setFrozenRows(1);
@@ -1355,16 +1591,22 @@ function doPost(e) {
         sheet.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
         sheet.getRange(1, headers.length + 1, 1, missing.length).setFontWeight('bold');
         headers = headers.concat(missing);
+        newCheckColumn = missing.indexOf('Opening Check') !== -1;
       }
     }
 
     if (type === 'fuel' && !data.assetId && data.equipment) data.assetId = assetIdForName(ss, data.equipment);
     if (type === 'fuel' && !data.assetId && /^(other|)$/i.test(String(data.equipment || '').trim())) data.assetId = assetIdFromNotes(data.notes);
+    // Version 9: an older phone app sends no opening check, so the Sheet works it out (before this row is added).
+    if (type === 'fuel' && !data.openingCheck) {
+      try { data.openingCheck = sheetOpeningCheck(sheet, headers, data); } catch (chkErr) { data.openingCheck = ''; }
+    }
     var valuesByHeader = buildValueMap(data, type);
     var row = headers.map(function (h) {
       return cellSafe(valuesByHeader[h] !== undefined ? valuesByHeader[h] : '');
     });
     sheet.appendRow(row);
+    if (type === 'fuel' && newCheckColumn) { try { highlightOpeningCheck(sheet); } catch (hlErr) {} }
 
     // Full JSON backup (also used to spot duplicates)
     var fullSheet = ss.getSheetByName('FullRecords');
@@ -1624,6 +1866,7 @@ function getHeadersForType(type) {
   (V5_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   (V6_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   (V7_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
+  (V9_FIELDS[type] || []).forEach(function (f) { if (base.indexOf(f[0]) === -1) base.push(f[0]); });
   if (V5_NEW_TYPES.indexOf(type) !== -1 && base.indexOf('Notes') === -1) base.push('Notes');
   var tail = COMMON_TAIL.filter(function (h) { return base.indexOf(h) === -1; });
   return base.concat(tail, lockedType(type) ? ['Authorised By'] : []);
@@ -1760,6 +2003,7 @@ function buildValueMap(data, type) {
   (V5_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   (V6_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   (V7_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
+  (V9_FIELDS[type] || []).forEach(function (f) { map[f[0]] = d(f[1]); });
   return map;
 }
 
@@ -1805,6 +2049,13 @@ function doGet(e) {
         result = { status: 'ok', version: SCRIPT_VERSION, today: todayYmd(), assets: readAssets(assetSs),
           schedule: readSchedule(assetSs), settings: readServiceSettings(assetSs), readings: readReadings(assetSs) };
       }
+    } else if (params.action === 'lastmeter') {
+      var badMeterKey = keyProblem(params.token);
+      if (badMeterKey) {
+        result = badMeterKey;
+      } else {
+        result = { status: 'ok', version: SCRIPT_VERSION, diesel: lastDieselMeter(SpreadsheetApp.getActiveSpreadsheet()) };
+      }
     } else if (params.action === 'chemicals') {
       var badChemKey = keyProblem(params.token);
       if (badChemKey) {
@@ -1814,7 +2065,7 @@ function doGet(e) {
       }
     } else if (params.ping) {
       // Open on purpose (no data): lets a phone check the address and the script version.
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true, readings: true };
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true, readings: true, lastMeter: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (keyProblem(params.token)) {

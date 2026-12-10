@@ -90,7 +90,7 @@ check('one row per asset in the Assets tab (all 5, including the hidden Scrap Ya
 check('description columns copied from Assets', rowOf('v3')[c('Name')] === '2018 TOYOTA HILUX' && rowOf('v3')[c('Rego')] === '505 ZQM' && rowOf('T11')[c('Register Status')] === 'Scrap Yard' && rowOf('T22')[c('Reads In')] === 'hours' && rowOf('P1')[c('Reads In')] === '');
 check('header notes added', rs.notes > 3);
 check('setting up again adds nothing', t.sandbox.setupReadingsTab(t.ss).added === 0 && rs.rows.length === 10);
-check('ping says readings:true', t.get({ ping: '1' }).readings === true && t.get({ ping: '1' }).version === 8);
+check('ping says readings:true', t.get({ ping: '1' }).readings === true && t.get({ ping: '1' }).version === 9);
 
 // ---- typing a km reading ----
 const sched = t.sheets['Service Schedule'];
