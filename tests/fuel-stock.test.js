@@ -94,11 +94,11 @@ fuel.rows = [H,
 
 // ---- before the Fuel Stock tab exists ----
 let lm = t.get({ action: 'lastmeter', token: TOK });
-check('v11 lastmeter: petrol starts at the default meter reading 11 (old 1 Dec petrol row ignored)', lm.version === 12 && lm.petrol.closing === 11 && lm.petrol.fromStart === true && lm.petrol.date === '2026-12-14', lm.petrol);
+check('v11 lastmeter: petrol starts at the default meter reading 11 (old 1 Dec petrol row ignored)', lm.version === 13 && lm.petrol.closing === 11 && lm.petrol.fromStart === true && lm.petrol.date === '2026-12-14', lm.petrol);
 check('  diesel unchanged (93738), stock null before setup', lm.diesel.closing === 93738 && !lm.diesel.fromStart && lm.stock === null, lm);
 check('  meterStart sent to the phone', lm.meterStart.petrol.reading === 11 && lm.meterStart.petrol.date === '2026-12-14' && lm.meterStart.diesel.reading === null, lm.meterStart);
 const ping = t.get({ ping: '1' });
-check('ping: version 12, petrolMeter + fuelStock', ping.version === 12 && ping.petrolMeter === true && ping.fuelStock === true && ping.lastMeter === true, ping);
+check('ping: version 13, petrolMeter + fuelStock', ping.version === 13 && ping.petrolMeter === true && ping.fuelStock === true && ping.lastMeter === true, ping);
 
 // ---- set up ----
 const res = S.setupFuelStock(t.ss);
@@ -154,7 +154,22 @@ check('trailer: 0 + 300 in, -280 to the listed machines, -40 trailer-out = -20, 
 check('Fuel Stock tab recalculated after each record (diesel 7600)', tankRow('Diesel tank')[fc('Litres Left')] === 7600 && tankRow('Petrol tank')[fc('Litres Left')] === 316, [tankRow('Diesel tank'), tankRow('Petrol tank')]);
 
 // ---- deliveries and dips ----
-const M = (o) => t.post(Object.assign({ type: 'fuelstock', token: TOK, operator: 'Chris Coetzee', date: '2026-12-16' }, o));
+// Version 13: deliveries / dips are a locked admin form, so they carry an admin's name + PIN hash.
+const usersFs = t.sandbox.ensureUsersSheet(t.ss);
+usersFs.rows.push(['Name', 'PIN', 'Role', 'Active']);
+usersFs.rows.push(['Chris Coetzee', '1357', 'admin', 'Y']);
+usersFs.rows.push(['Ken Liang', '2468', 'worker', 'Y']);
+const saltFs = t.get({ action: 'users', token: TOK }).salt;
+const adminAuth = { authName: 'Chris Coetzee', authHash: t.sandbox.hashPin(saltFs, 'Chris Coetzee', '1357') };
+const M = (o) => t.post(Object.assign({ type: 'fuelstock', token: TOK, operator: 'Chris Coetzee', date: '2026-12-16' }, adminAuth, o));
+const rowsBefore = () => (t.sheets['Fuel Deliveries & Dips'] ? t.sheets['Fuel Deliveries & Dips'].rows.length : 0);
+let nBefore = rowsBefore();
+let refused = t.post({ type: 'fuelstock', token: TOK, id: 900, entryType: 'Delivery', fuelType: 'Diesel', tank: 'Diesel tank', litres: '1000', date: '2026-12-16' });
+check('v13: delivery with no PIN (older app from the Diesel & Petrol form) refused', refused.status === 'error' && refused.code === 'auth' && rowsBefore() === nBefore, refused);
+refused = t.post({ type: 'fuelstock', token: TOK, id: 901, entryType: 'Stock-take', fuelType: 'Diesel', tank: 'Diesel tank', litres: '1000', date: '2026-12-16', authName: 'Ken Liang', authHash: t.sandbox.hashPin(saltFs, 'Ken Liang', '2468') });
+check('v13: dip from a worker PIN refused', refused.status === 'error' && refused.code === 'auth' && /worker/.test(refused.message) && rowsBefore() === nBefore, refused);
+refused = t.post({ type: 'fuelstock', token: TOK, id: 902, entryType: 'Delivery', fuelType: 'Diesel', tank: 'Diesel tank', litres: '1000', date: '2026-12-16', authName: 'Chris Coetzee', authHash: 'wrong' });
+check('v13: wrong admin PIN hash refused', refused.status === 'error' && refused.code === 'auth' && rowsBefore() === nBefore, refused);
 let r = M({ id: 20, entryType: 'Delivery', fuelType: 'Diesel', tank: 'Diesel tank', litres: '2,000 L', supplier: 'Puma', docket: 'D123', timestamp: '2026-12-16T00:00:00.000Z' });
 const mv = t.sheets['Fuel Deliveries & Dips'];
 const mc = (n) => mv.rows[0].indexOf(n);

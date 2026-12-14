@@ -94,7 +94,7 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   // ---- Home page: categories, no locked tiles ----
   const homeIds = await page.evaluate(() => Array.from(document.querySelectorAll('#home .form-card[onclick^="openForm"]')).map((c) => c.getAttribute('onclick').match(/'([^']+)'/)[1]));
   const lockedIds = await page.evaluate(() => LOCKED_FORMS.slice());
-  check('home: no locked form tiles on the home page', lockedIds.length === 9 && !homeIds.some((id) => lockedIds.indexOf(id) !== -1), homeIds);
+  check('home: no locked form tiles on the home page', lockedIds.length === 10 && !homeIds.some((id) => lockedIds.indexOf(id) !== -1), homeIds);
   check('home: every open form is still reachable (14, ids unchanged)', ['spray', 'insect', 'irrigation', 'fertigation', 'compost', 'harvest', 'packing', 'process', 'fuel', 'service', 'maintenance', 'visitor', 'bait', 'pestsighting'].every((id) => homeIds.indexOf(id) !== -1) && homeIds.length === 14, homeIds);
   check('home: 4 categories + Manager tile', (await page.locator('#home details.home-cat').count()) === 4 && await visible('#managerCard'));
   check('home: categories start closed', !(await visible('#home .form-card[onclick="openForm(\'fuel\')"]')));

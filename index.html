@@ -274,6 +274,13 @@
           <p>Inductions, chemical training and expiry dates</p>
         </div>
       </div>
+      <h3 class="home-heading" id="hubFuelHead">Fuel stock</h3>
+      <div class="hub-list" id="hubFuel">
+        <div class="form-card" onclick="openForm('fuelstock')">
+          <h2>Fuel Delivery / Tank Dip</h2>
+          <p>Fuel delivered into a tank, or a tank dip / stock-take</p>
+        </div>
+      </div>
       <h3 class="home-heading" id="hubIcaHead">ICA-30 Hard condition of avocados</h3>
       <div class="hub-list" id="hubIca">
         <div class="form-card" onclick="openForm('growerdec')">
@@ -392,6 +399,56 @@
         <div class="field" style="margin-top:12px;"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select></div>
         <button type="submit">Save Training Session</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- Fuel Delivery / Tank Dip (Dec 2026): locked, admins only. Moved out of the Diesel & Petrol form. Saves as 'fuelstock'. -->
+    <div id="fuelstock" class="form-view">
+      <div class="success" id="fuelstockSuccess">Fuel delivery / tank dip saved. The Fuel Stock tab updates when it reaches the Google Sheet.</div>
+      <h2 style="margin-bottom:6px;">Fuel Delivery / Tank Dip</h2>
+      <p class="note" style="margin-bottom:12px;">Admins only. A delivery adds litres to the tank; a dip / stock-take sets the tank balance to the litres measured.</p>
+      <form onsubmit="return saveForm(event, 'fuelstock')">
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>What are you recording?</label>
+          <select name="stockKind" id="stockEntry" onchange="stockEntryChanged()">
+            <option value="delivery">Fuel delivery – the farm tank was filled</option>
+            <option value="dip">Tank dip / stock-take – litres in the tank</option>
+          </select>
+        </div>
+        <div id="stockTankLevels" class="meter-note auto" style="display:none;" role="status"></div>
+        <div class="field"><label>Fuel Type</label>
+          <select name="fuelType" id="stockFuelType" required onchange="stockEntryChanged()">
+            <option value="Diesel">Diesel</option>
+            <option value="Petrol">Petrol</option>
+          </select>
+        </div>
+          <div class="field" id="fuelStockTankBox"><label>Which tank</label>
+            <select name="stockTank" id="fuelStockTank">
+              <option value="main">Main diesel tank (bowser)</option>
+              <option value="trailer">Diesel trailer (OM30)</option>
+            </select>
+          </div>
+          <div class="field"><label id="fuelStockLitresLabel">Litres delivered</label><input type="text" id="fuelStockLitres" name="stockLitres" inputmode="decimal" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
+          <div class="row2" id="fuelDeliveryFields">
+            <div class="field"><label>Supplier (optional)</label><input type="text" name="supplier" id="fuelSupplier" autocomplete="off"></div>
+            <div class="field"><label>Docket / invoice no. (optional)</label><input type="text" name="docket" id="fuelDocket" autocomplete="off"></div>
+          </div>
+          <div class="field" id="fuelDipMethodBox"><label>How was it measured?</label>
+            <select name="dipMethod" id="fuelDipMethod">
+              <option>Dip stick</option>
+              <option>Tank gauge</option>
+              <option>Other (say in Notes)</option>
+            </select>
+          </div>
+          <p class="note" id="fuelStockNote" style="margin:-8px 0 12px;"></p>
+        
+        <div class="field"><label id="stockOperatorLabel">Received by</label>
+          <select name="operator" class="people" required></select>
+        </div>
+        <div class="field"><label>Notes</label><textarea name="notes" id="stockNotes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Delivery / Dip</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
     </div>
@@ -1065,13 +1122,6 @@
       <div id="fuelServiceWarn" class="service-warn" style="display:none;" role="alert"></div>
       <form onsubmit="return saveForm(event, 'fuel')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
-        <div class="field"><label>What are you recording?</label>
-          <select name="entryKind" id="fuelEntry" onchange="fuelEntryChanged()">
-            <option value="fill">Fuel put into a machine (fill-up)</option>
-            <option value="delivery">Fuel delivery – the farm tank was filled</option>
-            <option value="dip">Tank dip / stock-take – litres in the tank</option>
-          </select>
-        </div>
         <div id="fuelTankLevels" class="meter-note auto" style="display:none;" role="status"></div>
         <div class="field"><label>Fuel Type</label>
           <select name="fuelType" required onchange="fuelTypeChanged()">
@@ -1079,8 +1129,7 @@
             <option value="Petrol">Petrol</option>
           </select>
         </div>
-        <div id="fuelFillFields">
-        <div class="field" id="fuelVehicleBox"><label>Vehicle or machine</label>
+                <div class="field" id="fuelVehicleBox"><label>Vehicle or machine</label>
           <select name="vehiclePick" id="fuelVehicle" required onchange="fuelVehicleChanged()"></select>
           <p class="note">List from the asset register. Not on the list? Choose Other and say what it was in Notes.</p>
         </div>
@@ -1118,28 +1167,6 @@
         <label class="checkline" id="fuelNoMeterBox" style="display:none; margin:-6px 0 16px;">
           <input type="checkbox" id="fuelNoMeter" name="noMeter" onchange="fuelNoMeterChanged()"> No meter installed on this machine
         </label>
-        </div>
-        <div id="fuelStockFields" style="display:none;">
-          <div class="field" id="fuelStockTankBox"><label>Which tank</label>
-            <select name="stockTank" id="fuelStockTank">
-              <option value="main">Main diesel tank (bowser)</option>
-              <option value="trailer">Diesel trailer (OM30)</option>
-            </select>
-          </div>
-          <div class="field"><label id="fuelStockLitresLabel">Litres delivered</label><input type="text" id="fuelStockLitres" name="stockLitres" inputmode="decimal" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
-          <div class="row2" id="fuelDeliveryFields">
-            <div class="field"><label>Supplier (optional)</label><input type="text" name="supplier" id="fuelSupplier" autocomplete="off"></div>
-            <div class="field"><label>Docket / invoice no. (optional)</label><input type="text" name="docket" id="fuelDocket" autocomplete="off"></div>
-          </div>
-          <div class="field" id="fuelDipMethodBox"><label>How was it measured?</label>
-            <select name="dipMethod" id="fuelDipMethod">
-              <option>Dip stick</option>
-              <option>Tank gauge</option>
-              <option>Other (say in Notes)</option>
-            </select>
-          </div>
-          <p class="note" id="fuelStockNote" style="margin:-8px 0 12px;"></p>
-        </div>
         <div class="field"><label id="fuelOperatorLabel">Filled By</label>
           <select name="operator" class="people" required></select>
         </div>
@@ -1792,7 +1819,7 @@
     // To lock or unlock a form, add or remove its id here AND in LOCKED_TYPES in GoogleAppsScript.js.
     // Maintenance & Cleaning is open (no PIN) so workers can record slashing / mowing themselves (Dec 2026).
     // ICA-30 forms (growerdec, ica30harvest, ica30training) need ICA-30 access instead of the admin role (see ica30.js).
-    const LOCKED_FORMS = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint', 'growerdec', 'ica30harvest', 'ica30training'];
+    const LOCKED_FORMS = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint', 'fuelstock', 'growerdec', 'ica30harvest', 'ica30training'];
     const ICA30_FORMS = ['growerdec', 'ica30harvest', 'ica30training'];
     const PIN_IDLE_MS = 15 * 60 * 1000;   // auto-lock after 15 minutes without use
     const PIN_MAX_FAILS = 5;              // wrong PINs allowed before the delay
@@ -2053,7 +2080,8 @@
       document.querySelectorAll('.success').forEach(function (el) { el.style.display = 'none'; });
       setDefaultDates(view);
       restoreCompletedBy(view);
-      if (id === 'fuel') { setupFuelSignature(); fillFuelVehicles(); fuelEntryChanged(); renderTankLevels(); refreshLastMeter(); }
+      if (id === 'fuel') { setupFuelSignature(); fillFuelVehicles(); fuelTypeChanged(); renderTankLevels(); refreshLastMeter(); }
+      if (id === 'fuelstock') { stockEntryChanged(); renderTankLevels(); refreshLastMeter(); }
       if (id === 'service') fillServiceAssets();
       if (id === 'spray') updateSprayEhd();
       if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
@@ -3081,7 +3109,7 @@
         const kind = fuelEntryKind();
         const fuelType = record.fuelType === 'Petrol' ? 'Petrol' : 'Diesel';
         const tank = fuelType === 'Petrol' ? 'Petrol tank' : (kind === 'dip' && record.stockTank === 'trailer' ? 'Diesel trailer (' + DIESEL_TRAILER.id + ')' : 'Diesel tank');
-        const keep = ['type', 'timestamp', 'id', 'recordId', 'business', 'formVersion', 'savedOnPhone', 'date', 'operator', 'notes', 'completedBy'];
+        const keep = ['type', 'timestamp', 'id', 'recordId', 'business', 'formVersion', 'savedOnPhone', 'date', 'operator', 'notes', 'completedBy', 'authName', 'authHash'];
         Object.keys(record).forEach(function (k) { if (keep.indexOf(k) === -1) delete record[k]; });
         record.entryType = kind === 'delivery' ? 'Delivery' : 'Stock-take';
         record.fuelType = fuelType;
@@ -3264,7 +3292,7 @@
       }
       if (!validateRequired(form)) return false;
       // The Diesel & Petrol form also records fuel deliveries and tank dips (saved as their own record type, Dec 2026).
-      const recType = type === 'fuel' && fuelEntryKind() !== 'fill' ? 'fuelstock' : type;
+      const recType = type;
       const problem = checkForm(recType, form);
       if (problem) {
         if (problem !== 'cancel') alert(problem);
@@ -3372,7 +3400,7 @@
         cardEl.style.display = ok ? '' : 'none';
         if (ok) shown++;
       });
-      ['hubFresh', 'hubIca'].forEach(function (listId) {
+      ['hubFresh', 'hubFuel', 'hubIca'].forEach(function (listId) {
         const any = Array.prototype.some.call(document.querySelectorAll('#' + listId + ' .form-card'), function (c) { return c.style.display !== 'none'; });
         document.getElementById(listId).style.display = any ? '' : 'none';
         document.getElementById(listId + 'Head').style.display = any ? '' : 'none';
@@ -4643,43 +4671,21 @@
       }
     }
 
-    // ---- Fuel deliveries and tank dips (Dec 2026): same form, saved as a 'fuelstock' record ----
+    // ---- Fuel Delivery / Tank Dip (Dec 2026): locked form in the Manager / Locked forms hub, saved as a 'fuelstock' record ----
     const STOCK_MAX_LITRES = 50000;
     function fuelEntryKind() {
-      const el = document.getElementById('fuelEntry');
-      return el && (el.value === 'delivery' || el.value === 'dip') ? el.value : 'fill';
+      const el = document.getElementById('stockEntry');
+      return el && el.value === 'dip' ? 'dip' : 'delivery';
     }
-    function fuelEntryChanged() {
+    function stockEntryChanged() {
       const kind = fuelEntryKind();
-      if (kind === 'fill') {
-        document.getElementById('fuelFillFields').style.display = '';
-        document.getElementById('fuelSignatureBox').style.display = '';
-        document.getElementById('fuelStockFields').style.display = 'none';
-        document.getElementById('fuelOperatorLabel').textContent = 'Filled By';
-        setRequired(document.getElementById('fuelStockLitres'), false);
-        setRequired(document.getElementById('fuelSource'), true);
-        setRequired(document.getElementById('fuelLitres'), true);
-        fuelTypeChanged();
-        return;
-      }
-      fuelTypeChanged();
-      applyStockMode();
-    }
-    // Delivery / dip: hide the fill-up fields and switch their 'required' off (hidden required fields block saving).
-    function applyStockMode() {
-      const kind = fuelEntryKind();
-      if (kind === 'fill') return;
-      const diesel = document.querySelector('#fuel form').elements['fuelType'].value !== 'Petrol';
-      document.getElementById('fuelFillFields').style.display = 'none';
-      document.getElementById('fuelSignatureBox').style.display = 'none';
-      document.getElementById('fuelStockFields').style.display = '';
-      ['fuelVehicle', 'fuelSource', 'openingTotal', 'closingTotal', 'fuelLitres', 'fuelNotes'].forEach(function (id) { setRequired(document.getElementById(id), false); });
+      const diesel = document.getElementById('stockFuelType').value !== 'Petrol';
       setRequired(document.getElementById('fuelStockLitres'), true);
       document.getElementById('fuelDeliveryFields').style.display = kind === 'delivery' ? '' : 'none';
       document.getElementById('fuelDipMethodBox').style.display = kind === 'dip' ? '' : 'none';
       document.getElementById('fuelStockTankBox').style.display = kind === 'dip' && diesel ? '' : 'none';
       document.getElementById('fuelStockLitresLabel').textContent = kind === 'delivery' ? 'Litres delivered (from the docket)' : 'Litres in the tank now';
-      document.getElementById('fuelOperatorLabel').textContent = kind === 'delivery' ? 'Received by' : 'Checked by';
+      document.getElementById('stockOperatorLabel').textContent = kind === 'delivery' ? 'Received by' : 'Checked by';
       document.getElementById('fuelStockNote').textContent = kind === 'delivery'
         ? 'Adds these litres to the ' + (diesel ? 'diesel' : 'petrol') + ' tank balance on the Fuel Stock tab.'
         : 'Sets the tank balance to this number. The difference from the pump meters is shown on the Fuel Stock tab.';
@@ -4699,7 +4705,6 @@
       });
       if (petrol && isTrailerKind(fuelSourceKind())) src.value = 'Farm bowser';
       fuelSourceChanged();
-      applyStockMode();
     }
 
     function fuelSourceChanged() {
@@ -4943,7 +4948,10 @@
 
     // Litres left in each tank, from the Sheet's Fuel Stock tab (last answer kept for offline use). Hidden when unknown.
     function renderTankLevels() {
-      const box = document.getElementById('fuelTankLevels');
+      ['fuelTankLevels', 'stockTankLevels'].forEach(renderTankLevelsInto);
+    }
+    function renderTankLevelsInto(boxId) {
+      const box = document.getElementById(boxId);
       if (!box) return;
       const cached = readLastMeterCache();
       const stock = cached && cached.stock;
@@ -5111,7 +5119,6 @@
         resetDestLines();
         resetFuelOpening();
         fuelVehicleChanged();
-        fuelEntryChanged();
         let warnings = [];
         try { warnings = JSON.parse(form && form.dataset.serviceWarnings || '[]'); } catch (e) {}
         if (form) delete form.dataset.serviceWarnings;

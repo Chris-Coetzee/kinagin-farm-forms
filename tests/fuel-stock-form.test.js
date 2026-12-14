@@ -46,10 +46,16 @@ function fakeScript(state) {
     }
     const a = u.searchParams.get('action');
     if (a === 'lastmeter') return state.meter === null ? (res.writeHead(500), res.end('down')) : send(Object.assign({ status: 'ok', version: 11 }, state.meter));
+    if (a === 'users') return send({ status: 'ok', version: 13, salt: SALT, users: [
+      { name: 'Chris Coetzee', role: 'admin', ica: true, hash: hash('Chris Coetzee', '1111') },
+      { name: 'Ken Liang', role: 'worker', ica: false, hash: hash('Ken Liang', '3333') }] });
     if (a === 'assets') return send({ status: 'ok', version: 11, assets: state.assets || [] });
     send({ status: 'ok', version: 11 });
   });
 }
+const crypto = require('crypto');
+const SALT = 'test-salt';
+const hash = (name, pin) => crypto.createHash('sha256').update(SALT + ':' + name.trim().toLowerCase() + ':' + pin, 'utf8').digest('hex');
 const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.address().port)));
 
 (async () => {
@@ -128,49 +134,71 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   s = await st(page);
   check('diesel still opens at the diesel closing 93738 (independent of petrol)', s.v === '93738' && /Bowser opening reading/.test(s.label) && s.closeLabel === 'Bowser closing reading', s);
 
-  // ---- 4. fuel delivery ----
-  await page.selectOption('#fuelEntry', 'delivery'); await sleep(200);
-  check('delivery: fill-up fields and signature hidden, delivery fields shown', !(await vis(page, 'fuelVehicle')) && !(await vis(page, 'openingTotal')) && !(await vis(page, 'fuelSignature')) && (await vis(page, 'fuelStockLitres')) && (await vis(page, 'fuelSupplier')) && !(await vis(page, 'fuelStockTank')));
-  check('  labels: "Litres delivered (from the docket)", "Received by"', (await page.textContent('#fuelStockLitresLabel')) === 'Litres delivered (from the docket)' && (await page.textContent('#fuelOperatorLabel')) === 'Received by');
+  // ---- 4. workers only see fill-ups on the Diesel & Petrol form (Dec 2026) ----
+  await openFuel(page);
+  check('Diesel & Petrol form: no "What are you recording?" choice and no delivery / dip fields', !(await page.$('#fuelEntry')) && !(await page.$('#fuel select[name="stockKind"]')) && !(await page.$('#fuel #fuelStockLitres')) && !/What are you recording/.test(await page.textContent('#fuel form')));
+  check('  fill-up fields still there (vehicle, litres, signature)', (await vis(page, 'fuelVehicle')) && (await vis(page, 'fuelLitres')) && (await vis(page, 'fuelSignature')));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: OUT + '/06-worker-fuel-form-without-options.png', fullPage: true });
+
+  // ---- 5. Fuel Delivery / Tank Dip is a locked form in the Manager / Locked forms hub ----
+  await page.evaluate(() => { showHome(); openForm('fuelstock'); }); await sleep(300);
+  check('opening Fuel Delivery / Tank Dip directly asks for a PIN', await page.evaluate(() => document.getElementById('pinOverlay').classList.contains('open')));
+  await page.evaluate(() => closePinPrompt());
+  const unlock = async (name, pin) => {
+    await page.selectOption('#pinName', name);
+    for (const d of pin) await page.click('#pinPad button[data-key="' + d + '"]');
+    await page.click('#pinSubmit'); await sleep(300);
+  };
+  await page.evaluate(() => showHome());
+  await page.click('#managerCard'); await sleep(200);
+  await unlock('Ken Liang', '3333');
+  check('worker PIN cannot open the Manager hub', /not authorised/.test(await page.textContent('#pinMsg')));
+  await unlock('Chris Coetzee', '1111');
+  check('admin: hub shows the Fuel Delivery / Tank Dip tile', await page.evaluate(() => { const c = document.querySelector('#hubFuel .form-card'); return !!c && c.checkVisibility(); }));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: OUT + '/07-manager-hub-fuel-tile.png', fullPage: true });
+  await page.click('#hubFuel .form-card'); await sleep(500);
+  check('locked form opens from the hub without a second PIN', await page.evaluate(() => document.getElementById('fuelstock').classList.contains('active')));
+  const people2 = (pg) => pg.evaluate(() => { const f = document.querySelector('#fuelstock form'); f.elements['operator'].selectedIndex = 1; });
+  check('delivery: litres, supplier and docket shown; tank choice and dip method hidden; "Received by"', (await vis(page, 'fuelStockLitres')) && (await vis(page, 'fuelSupplier')) && !(await vis(page, 'fuelStockTank')) && !(await vis(page, 'fuelDipMethod')) && (await page.textContent('#fuelStockLitresLabel')) === 'Litres delivered (from the docket)' && (await page.textContent('#stockOperatorLabel')) === 'Received by');
+  check('  tank levels also shown on the locked form', /Diesel tank: 8,000 L/.test(await page.textContent('#stockTankLevels')));
   const n0 = state.posts.length;
-  await people(page);
-  await page.click('#fuel button[type="submit"]'); await sleep(400);
+  await people2(page);
+  await page.click('#fuelstock button[type="submit"]'); await sleep(400);
   check('delivery with no litres: blocked (litres box is required), nothing saved', state.posts.length === n0 && (await page.evaluate(() => document.getElementById('fuelStockLitres').validity.valueMissing)), dialogs);
   dialogs.length = 0;
   await page.type('#fuelStockLitres', '2000L');
   await page.fill('#fuelSupplier', 'Puma Energy'); await page.fill('#fuelDocket', 'D-12345');
-  await shot(page, '#fuel form', '03-fuel-delivery.png');
-  await page.click('#fuel button[type="submit"]'); await sleep(900);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: OUT + '/08-locked-fuel-delivery-form.png', fullPage: true });
+  await page.click('#fuelstock button[type="submit"]'); await sleep(900);
   rec = state.posts[state.posts.length - 1];
   check('delivery saved as its own record type: Delivery, Diesel tank, 2000 L, supplier + docket', rec.type === 'fuelstock' && rec.entryType === 'Delivery' && rec.fuelType === 'Diesel' && rec.tank === 'Diesel tank' && rec.litres === 2000 && rec.supplier === 'Puma Energy' && rec.docket === 'D-12345' && /^KF-FUELSTOCK-/.test(rec.recordId), rec);
-  check('  no fill-up fields, signature or opening check travel with it; no pop-up', rec.signature === undefined && rec.openingTotal === undefined && rec.vehiclePick === undefined && rec.openingCheck === undefined && rec.operator && dialogs.length === 0, Object.keys(rec));
-  check('  form goes back to a fill-up after saving', (await page.inputValue('#fuelEntry')) === 'fill' && (await vis(page, 'fuelVehicle')));
+  check('  sent with the admin name + PIN hash; no choice field travels; no pop-up', rec.authName === 'Chris Coetzee' && !!rec.authHash && rec.stockKind === undefined && rec.completedBy === 'Chris Coetzee' && dialogs.length === 0, Object.keys(rec));
 
-  // ---- 5. dip / stock-take of the diesel trailer ----
-  await openFuel(page);
-  await page.selectOption('#fuelEntry', 'dip'); await sleep(200);
-  check('dip: tank choice shown for diesel, "Litres in the tank now", "Checked by"', (await vis(page, 'fuelStockTank')) && (await vis(page, 'fuelDipMethod')) && !(await vis(page, 'fuelSupplier')) && (await page.textContent('#fuelStockLitresLabel')) === 'Litres in the tank now' && (await page.textContent('#fuelOperatorLabel')) === 'Checked by');
+  // dip / stock-take of the diesel trailer
+  const openStock = async () => { await page.evaluate(() => { showHome(); openManager(); }); await sleep(200); if (!(await page.evaluate(() => document.getElementById('lockedHub').classList.contains('active')))) await unlock('Chris Coetzee', '1111'); await page.click('#hubFuel .form-card'); await sleep(400); };
+  await openStock();
+  await page.selectOption('#stockEntry', 'dip'); await sleep(200);
+  check('dip: tank choice shown for diesel, "Litres in the tank now", "Checked by"', (await vis(page, 'fuelStockTank')) && (await vis(page, 'fuelDipMethod')) && !(await vis(page, 'fuelSupplier')) && (await page.textContent('#fuelStockLitresLabel')) === 'Litres in the tank now' && (await page.textContent('#stockOperatorLabel')) === 'Checked by');
   await page.selectOption('#fuelStockTank', 'trailer');
   await page.fill('#fuelStockLitres', '150');
-  await people(page);
-  await shot(page, '#fuel form', '04-tank-dip-stock-take.png');
-  await page.click('#fuel button[type="submit"]'); await sleep(900);
+  await people2(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: OUT + '/09-locked-tank-dip-form.png', fullPage: true });
+  await page.click('#fuelstock button[type="submit"]'); await sleep(900);
   rec = state.posts[state.posts.length - 1];
-  check('trailer dip saved: Stock-take, Diesel trailer (OM30), 150 L, Dip stick', rec.type === 'fuelstock' && rec.entryType === 'Stock-take' && rec.tank === 'Diesel trailer (OM30)' && rec.litres === 150 && rec.dipMethod === 'Dip stick' && rec.supplier === '', rec);
+  check('trailer dip saved: Stock-take, Diesel trailer (OM30), 150 L, Dip stick', rec.type === 'fuelstock' && rec.entryType === 'Stock-take' && rec.tank === 'Diesel trailer (OM30)' && rec.litres === 150 && rec.dipMethod === 'Dip stick' && rec.supplier === '' && rec.authName === 'Chris Coetzee', rec);
 
   // petrol dip: no tank choice, goes to the petrol tank
-  await openFuel(page);
-  await page.selectOption('#fuelEntry', 'dip'); await page.selectOption('#fuel select[name="fuelType"]', 'Petrol'); await sleep(200);
+  await openStock();
+  await page.selectOption('#stockEntry', 'dip'); await page.selectOption('#stockFuelType', 'Petrol'); await sleep(200);
   check('petrol dip: tank choice hidden', !(await vis(page, 'fuelStockTank')));
-  await page.fill('#fuelStockLitres', '0'); await people(page);
-  await page.click('#fuel button[type="submit"]'); await sleep(900);
+  await page.fill('#fuelStockLitres', '0'); await people2(page);
+  await page.click('#fuelstock button[type="submit"]'); await sleep(900);
   rec = state.posts[state.posts.length - 1];
   check('petrol dip of 0 L saved to the Petrol tank', rec.type === 'fuelstock' && rec.tank === 'Petrol tank' && rec.litres === 0 && rec.fuelType === 'Petrol', rec);
-  // back to a fill-up: required fields come back
-  await openFuel(page);
-  await page.selectOption('#fuelEntry', 'delivery'); await sleep(100); await page.selectOption('#fuelEntry', 'fill'); await sleep(150);
-  const req = await page.evaluate(() => ['fuelVehicle', 'fuelSource', 'openingTotal', 'closingTotal', 'fuelLitres', 'fuelStockLitres'].map((id) => document.getElementById(id).required));
-  check('switching back to fill-up restores the required fields', JSON.stringify(req) === JSON.stringify([true, true, true, true, true, false]), req);
   await context.close();
 
   // ---- 6. low tank and offline defaults ----

@@ -127,11 +127,16 @@
  *    (lines not matching a register lot) are orange when they do not start with "OK".
  *  - GET ?action=ica30lots (sync key + name + PIN hash with access) lists harvest lots for the declaration.
  *
+ * Version 13 (fuel deliveries / tank dips locked, Dec 2026):
+ *  - 'fuelstock' records (tab 'Fuel Deliveries & Dips') now come from the locked 'Fuel Delivery / Tank Dip' form in the
+ *    Manager / Locked forms hub. They need an active admin's name + PIN, like the Freshcare registers. Older phone apps that
+ *    still send deliveries / dips from the Diesel & Petrol form (no PIN) are refused with code 'auth'.
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 12;
+var SCRIPT_VERSION = 13;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -160,7 +165,7 @@ var SHEET_NAMES = {
 // Forms that need an active admin's name + PIN. Keep in step with LOCKED_FORMS in index.html.
 // (These are the form types, not the tab names.)
 // Maintenance & Cleaning is open (no PIN) so workers can record slashing / mowing themselves (Dec 2026).
-var LOCKED_TYPES = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint'];
+var LOCKED_TYPES = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint', 'fuelstock']; // fuelstock = admins only (Dec 2026)
 
 var USERS_SHEET = 'Users';
 var USERS_HEADERS = ['Name', 'PIN', 'Role', 'Active'];
