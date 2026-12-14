@@ -404,7 +404,7 @@
   (function (global) {
     var BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
     var STORE_KEY = 'kinaginRecords';
-    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'compost', 'packing', 'process', 'chemical', 'chemauth', 'calibration', 'maintenance', 'service', 'bait', 'pestsighting', 'car', 'complaint', 'training', 'visitor'];
+    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'fuelstock', 'compost', 'packing', 'process', 'chemical', 'chemauth', 'calibration', 'maintenance', 'service', 'bait', 'pestsighting', 'car', 'complaint', 'training', 'visitor'];
     var TITLES = {
       spray: 'Spray Records',
       insect: 'Insect Reports',
@@ -412,6 +412,7 @@
       fertigation: 'Fertiliser Applications',
       harvest: 'Harvesting',
       fuel: 'Diesel & Petrol',
+      fuelstock: 'Fuel Deliveries & Tank Dips',
       chemical: 'Chemical Stock',
       calibration: 'Calibration',
       maintenance: 'Maintenance & Cleaning',
@@ -429,7 +430,7 @@
     };
     var SHEET_TITLES = {
       spray: 'Spray Records', insect: 'Insect Reports', irrigation: 'Irrigation',
-      fertigation: 'Fertigation', harvest: 'Harvesting', fuel: 'Diesel & Petrol',
+      fertigation: 'Fertigation', harvest: 'Harvesting', fuel: 'Diesel & Petrol', fuelstock: 'Fuel Deliveries & Dips',
       chemical: 'Chemical Stock', calibration: 'Calibration',
       maintenance: 'Maintenance & Cleaning', service: 'Service Records', car: 'Corrective Actions',
       training: 'Training Register', visitor: 'Visitor Log',
@@ -556,6 +557,23 @@
         col('Completed by', ['Completed By', 'completedBy']),
         col('Notes', ['Notes', 'notes']),
         col('Signature', ['Signature', 'signature'])
+      ],
+      fuelstock: [
+        col('Date', ['Date', 'date']),
+        col('Entry', ['Entry Type', 'entryType']),
+        col('Fuel type', ['Fuel Type', 'fuelType']),
+        col('Tank', ['Tank', 'tank']),
+        col('Litres', ['Litres', 'litres'], true),
+        col('Supplier', ['Supplier', 'supplier']),
+        col('Docket / invoice', ['Docket / Invoice', 'docket']),
+        col('How measured', ['How Measured', 'dipMethod']),
+        col('Book balance before (L)', ['Book Balance Before (L)'], true),
+        col('Variance (L)', ['Variance (L)'], true),
+        col('Balance after (L)', ['Balance After (L)'], true),
+        col('Stock check', ['Stock Check']),
+        col('Done by', ['Done By', 'operator']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes'])
       ],
       chemical: [
         col('Date', ['Date', 'date']),
@@ -1134,6 +1152,9 @@
         map['Opening Check'] = g('openingCheck');
         map['Diesel Trailer'] = g('dieselTrailer'); map['Destination Machine'] = g('destinationMachine'); map['Destination Asset ID'] = g('destinationAssetId'); map['Machine Meter'] = g('machineMeter'); map['Destination Machines'] = g('destinationMachines'); map['Litres Split Check'] = g('litresSplitCheck');
         map['Asset ID'] = g('assetId'); map['Service Warning'] = g('serviceWarning');
+      } else if (type === 'fuelstock') {
+        map['Entry Type'] = g('entryType'); map['Fuel Type'] = g('fuelType'); map['Tank'] = g('tank'); map['Litres'] = g('litres');
+        map['Supplier'] = g('supplier'); map['Docket / Invoice'] = g('docket'); map['How Measured'] = g('dipMethod'); map['Done By'] = g('operator');
       } else if (type === 'service') {
         map['Asset ID'] = g('assetId'); map['Asset'] = g('assetName'); map['Service Type'] = g('serviceType');
         map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours'); map['Work Done'] = g('workDone');

@@ -135,7 +135,7 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   await openFuel(page);
   await page.selectOption('#fuel select[name="fuelType"]', 'Petrol'); await sleep(150);
   s = await st(page);
-  check('Petrol: opening cleared, editable, no note', s.v === '' && !s.ro && !s.green && s.note === '' && s.label === 'Bowser opening reading', s);
+  check('Petrol (own meter since 14 Dec 2026): opening = starting petrol meter reading 11, not the diesel closing', s.v === '11' && s.ro && s.green && /starting petrol meter reading \(11, 14 Dec\)/.test(s.note) && /petrol pump meter/.test(s.note) && s.label === 'Petrol pump opening reading (filled in for you)', s);
   await page.selectOption('#fuel select[name="fuelType"]', 'Diesel'); await sleep(150);
   s = await st(page);
   check('back to Diesel: filled in again (93860)', s.v === '93860' && s.ro, s);

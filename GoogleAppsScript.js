@@ -100,11 +100,31 @@
  *    still saved). The record's Vehicle / Asset ID are the first machine. EVERY machine's reading goes to Current
  *    Readings, and 'Rebuild current readings' reads the extra machines back out of 'Destination Machines'.
  *
+ * Version 11 (petrol meter + fuel tank stock, Dec 2026):
+ *  - Petrol now has its own pump meter (separate from the diesel bowser). The petrol opening reading fills in from the
+ *    last PETROL closing, with the same Opening Check flags as diesel. Each fuel's meter is checked on its own.
+ *  - A starting meter reading per fuel can be set on the 'Fuel Stock' tab (petrol: 11 on 14 Dec 2026, the default until the
+ *    tab exists). Meter records dated before it are ignored for that fuel, and the first record after it is checked against it.
+ *  - GET ?action=lastmeter now also returns 'petrol', 'meterStart' and 'stock' (litres left per tank). ?ping=1 reports
+ *    petrolMeter:true and fuelStock:true.
+ *  - New 'Fuel Stock' tab (Kinagin > Set up fuel stock): one row per tank (Diesel tank, Petrol tank, Diesel trailer (OM30))
+ *    with Start Date, Starting Litres, Tank Capacity, Low Level Warning and Starting Meter Reading (yellow, yours) and the
+ *    worked-out Litres Left, Level Check (orange unless OK), deliveries, litres used (since start, last 7 days, this month),
+ *    last delivery and last dip. Under the table: recent deliveries / dips and litres used per month.
+ *    Litres Left = Starting Litres + deliveries - litres pumped out of that tank since the Start Date. Filling the diesel
+ *    trailer from the bowser comes off the diesel tank once and goes into the trailer; the machines listed on that fill and
+ *    "From the diesel trailer" records come off the trailer only. Jerry can / service station fills do not touch a tank.
+ *  - New record type 'fuelstock' (tab 'Fuel Deliveries & Dips'), sent by the Diesel & Petrol form's "What are you
+ *    recording?" choice: a fuel delivery (adds to the tank) or a tank dip / stock-take (resets the balance; the difference
+ *    from the meters is written in 'Variance (L)' and 'Stock Check').
+ *  - The Fuel Stock tab is recalculated after every fuel / delivery / dip record, when its yellow cells are edited, and from
+ *    Kinagin > Update fuel stock.
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 10;
+var SCRIPT_VERSION = 11;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -126,7 +146,8 @@ var SHEET_NAMES = {
   'packing': 'Packing Record',
   'process': 'Process Monitoring',
   'compost': 'Compost Treatment',
-  'service': 'Service Records'
+  'service': 'Service Records',
+  'fuelstock': 'Fuel Deliveries & Dips'
 };
 
 // Forms that need an active admin's name + PIN. Keep in step with LOCKED_FORMS in index.html.
@@ -681,6 +702,8 @@ function onEdit(e) {
       recalcServiceSchedule(ss);
     } else if (name === ASSETS_SHEET) {
       if (ss.getSheetByName(READINGS_SHEET)) { syncReadingsAssets(ss); recalcReadings(ss); }
+    } else if (name === FUEL_STOCK_SHEET || name === FUEL_MOVES_SHEET) {
+      recalcFuelStock(ss);
     }
   } catch (err) {}
 }
@@ -694,7 +717,9 @@ function onOpen() {
       .addItem('Rebuild readings from fuel records', 'rebuildReadingsMenu')
       .addItem('Set up Chemicals tab', 'ensureChemicalsSheet')
       .addItem('Set up fuel meter check', 'setupFuelMeterCheck')
-      .addItem('Check diesel openings (all records)', 'backfillOpeningChecks')
+      .addItem('Check diesel & petrol openings (all records)', 'backfillOpeningChecks')
+      .addItem('Set up fuel stock', 'setupFuelStockMenu')
+      .addItem('Update fuel stock', 'recalcFuelStockMenu')
       .addToUi();
   } catch (err) {}
   try {
@@ -1407,7 +1432,7 @@ function cleanNumberText(v) {
 /** Odometer, engine hours and the bowser readings are numbers only (fuel and service records). */
 function cleanReadingFields(type, data) {
   var fields = type === 'fuel' ? ['odometer', 'engineHours', 'openingTotal', 'closingTotal', 'litres']
-    : (type === 'service' ? ['odometer', 'engineHours'] : []);
+    : (type === 'service' ? ['odometer', 'engineHours'] : (type === 'fuelstock' ? ['litres'] : []));
   var notes = [];
   fields.forEach(function (f) {
     if (data[f] === undefined) return;
@@ -1429,7 +1454,11 @@ function timeOfStamp(v) {
 }
 
 /** Diesel records taken from the farm bowser, newest first: [{ opening, closing, time, ... }]. Reads only the columns it needs. */
-function readDieselBowserRows(sheet, maxRows) {
+function readDieselBowserRows(sheet, maxRows) { return readMeterRows(sheet, maxRows, 'diesel'); }
+
+/** Pump-meter records of one fuel ('diesel' = the bowser, incl. trailer fills; 'petrol' = the petrol pump), newest first. */
+function readMeterRows(sheet, maxRows, fuel) {
+  fuel = fuelKey(fuel);
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return { rows: [], headers: [] };
   var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
@@ -1446,9 +1475,9 @@ function readDieselBowserRows(sheet, maxRows) {
   var ts = read(cTs), dt = read(cDate), ty = read(cType), op = read(cOpen), cl = read(cClose), fr = read(cFrom), eq = read(cEquip), by = read(cBy), nt = read(cNotes);
   var out = [];
   for (var i = 0; i < n; i++) {
-    if (String(ty[i][0] || '').trim().toLowerCase() !== 'diesel') continue;
+    if (String(ty[i][0] || '').trim().toLowerCase() !== fuel) continue;
     var from = fr ? String(fr[i][0] || '').trim() : '';
-    if (from && !bowserMeterSource(from)) continue;
+    if (from && (fuel === 'petrol' ? from !== 'Farm bowser' : !bowserMeterSource(from))) continue;
     var closing = svcNum(cl[i][0]), opening = svcNum(op[i][0]);
     if (closing === null) continue;
     if (nt && /\btest\b/i.test(String(nt[i][0] || ''))) continue;
@@ -1480,11 +1509,20 @@ function plausibleDieselRow(r) {
  * suspect:true = the newest diesel record does not add up (closing below its opening, or a gap over 1500 L), so the
  * phone must not fill it in; lastGood is the newest closing that does add up.
  */
-function lastDieselMeter(ss) {
+function lastDieselMeter(ss) { return lastMeterFor(ss, 'diesel'); }
+
+/** The newest closing of one fuel's pump meter. With a starting meter reading (Fuel Stock tab) older records are ignored
+ *  and, until there is a record after it, the starting reading is the "last closing" (fromStart:true). */
+function lastMeterFor(ss, fuel) {
+  var start = meterStart(ss, fuel);
   var sheet = ss.getSheetByName(FUEL_SHEET_NAME);
-  if (!sheet) return { closing: null };
-  var rows = readDieselBowserRows(sheet, 400).rows;
-  if (!rows.length) return { closing: null };
+  var rows = sheet ? rowsFromMeterStart(readMeterRows(sheet, 400, fuel).rows, start) : [];
+  if (!rows.length) {
+    if (start.reading !== null && start.reading !== undefined) {
+      return { closing: start.reading, opening: null, date: start.date, timestamp: '', equipment: '', by: '', suspect: false, fromStart: true };
+    }
+    return { closing: null };
+  }
   var latest = rows[0];
   var info = { closing: latest.closing, opening: latest.opening, date: latest.date, timestamp: latest.timestamp,
     equipment: latest.equipment, by: latest.by, suspect: !plausibleDieselRow(latest) };
@@ -1501,22 +1539,28 @@ function fmtMeter(n) {
 }
 
 /** The wording shared by the phone and the Sheet. last = number|null, suspect = the last record looked wrong. */
-function openingCheckText(opening, last, suspect, auto) {
+function openingCheckText(opening, last, suspect, auto, fromStart) {
   if (suspect) return 'Last closing looked wrong (' + fmtMeter(last) + ') - opening typed by hand';
   if (last === null || last === undefined) return 'No previous closing';
-  if (Math.abs(opening - last) <= 0.5) return auto ? 'Auto from last closing' : 'Matches last closing';
-  return 'Manually changed (last closing was ' + fmtMeter(last) + ')';
+  var what = fromStart ? 'starting meter reading' : 'last closing';
+  if (Math.abs(opening - last) <= 0.5) return (auto ? 'Auto from ' : 'Matches ') + what;
+  return 'Manually changed (' + what + ' was ' + fmtMeter(last) + ')';
 }
 
-/** For a record that arrives without a check (older phone app): compare with the newest diesel closing saved BEFORE it. */
+/** For a record that arrives without a check (older phone app): compare with the newest closing of the same fuel saved BEFORE it. */
 function sheetOpeningCheck(sheet, headers, data) {
-  if (String(data.fuelType || '').toLowerCase() !== 'diesel' || !bowserMeterSource(data.fillSource)) return '';
+  var fuel = String(data.fuelType || '').trim().toLowerCase();
+  if (fuel !== 'diesel' && fuel !== 'petrol') return '';
+  if (fuel === 'diesel' ? !bowserMeterSource(data.fillSource) : String(data.fillSource || '').trim() !== 'Farm bowser') return '';
   var opening = svcNum(data.openingTotal);
   if (opening === null) return '';
-  var rows = readDieselBowserRows(sheet, 400).rows;
+  var start = meterStart(SpreadsheetApp.getActiveSpreadsheet(), fuel);
+  var recYmd = svcYmd(data.date);
+  if (start.reading !== null && start.date && recYmd && recYmd < start.date) return ''; // before the meter's starting reading (petrol: before the meter was installed)
+  var rows = rowsFromMeterStart(readMeterRows(sheet, 400, fuel).rows, start);
   var when = timeOfStamp(data.timestamp);
   var prior = rows.filter(function (r) { return when === null || r.time === null || r.time < when; });
-  if (!prior.length) return 'Checked by Sheet: ' + openingCheckText(opening, null, false, false);
+  if (!prior.length) return 'Checked by Sheet: ' + openingCheckText(opening, start.reading, false, false, start.reading !== null);
   var latest = prior[0];
   return 'Checked by Sheet: ' + openingCheckText(opening, latest.closing, !plausibleDieselRow(latest), false);
 }
@@ -1586,22 +1630,27 @@ function backfillOpeningChecks() {
   var sheet = ss.getSheetByName(FUEL_SHEET_NAME);
   if (!sheet) return 0;
   setupFuelMeterCheck_quiet(sheet);
-  var data = readDieselBowserRows(sheet, 5000);
-  var headers = data.headers;
-  var cCheck = headers.indexOf(OPENING_CHECK_HEADING) + 1;
-  if (!cCheck) return 0;
-  var chrono = data.rows.slice().reverse(); // oldest first
-  var checks = sheet.getRange(2, cCheck, Math.max(sheet.getLastRow() - 1, 1), 1).getValues();
   var filled = 0;
-  for (var i = 0; i < chrono.length; i++) {
-    var r = chrono[i];
-    if (String(checks[r.rowNumber - 2][0] || '') !== '' || r.opening === null) continue;
-    var prev = i > 0 ? chrono[i - 1] : null;
-    var text = 'Checked by Sheet: ' + openingCheckText(r.opening, prev ? prev.closing : null, prev ? !plausibleDieselRow(prev) : false, false);
-    sheet.getRange(r.rowNumber, cCheck, 1, 1).setValue(text);
-    filled++;
-  }
-  try { SpreadsheetApp.getUi().alert('Filled the Opening Check for ' + filled + ' diesel record(s).'); } catch (e) {}
+  ['diesel', 'petrol'].forEach(function (fuel) {
+    var data = readMeterRows(sheet, 5000, fuel);
+    var headers = data.headers;
+    var cCheck = headers.indexOf(OPENING_CHECK_HEADING) + 1;
+    if (!cCheck) return;
+    var start = meterStart(ss, fuel);
+    var chrono = rowsFromMeterStart(data.rows, start).slice().reverse(); // oldest first
+    var checks = sheet.getRange(2, cCheck, Math.max(sheet.getLastRow() - 1, 1), 1).getValues();
+    for (var i = 0; i < chrono.length; i++) {
+      var r = chrono[i];
+      if (String(checks[r.rowNumber - 2][0] || '') !== '' || r.opening === null) continue;
+      var prev = i > 0 ? chrono[i - 1] : null;
+      var text = prev
+        ? 'Checked by Sheet: ' + openingCheckText(r.opening, prev.closing, !plausibleDieselRow(prev), false)
+        : 'Checked by Sheet: ' + openingCheckText(r.opening, start.reading, false, false, start.reading !== null);
+      sheet.getRange(r.rowNumber, cCheck, 1, 1).setValue(text);
+      filled++;
+    }
+  });
+  try { SpreadsheetApp.getUi().alert('Filled the Opening Check for ' + filled + ' diesel / petrol record(s).'); } catch (e) {}
   return filled;
 }
 
@@ -1613,6 +1662,430 @@ function setupFuelMeterCheck_quiet(sheet) {
   try { highlightOpeningCheck(sheet); } catch (e) {}
 }
 // ==== end Version 9 ====
+
+// ==== Version 11: petrol meter + fuel tank stock (Fuel Stock tab, deliveries and dips) ====
+var FUEL_STOCK_SHEET = 'Fuel Stock';
+var FUEL_MOVES_SHEET = 'Fuel Deliveries & Dips';
+var TANK_DIESEL = 'Diesel tank';
+var TANK_PETROL = 'Petrol tank';
+var TANK_TRAILER = 'Diesel trailer (OM30)';
+var DIP_TOLERANCE_L = 20; // a dip within this many litres of the book balance counts as a match
+var FUEL_STOCK_HEADERS = ['Tank', 'Fuel', 'Start Date', 'Starting Litres', 'Tank Capacity (L)', 'Low Level Warning (L)', 'Starting Meter Reading',
+  'Litres Left', 'Level Check', 'Delivered Since Start (L)', 'Used Since Start (L)', 'Used Last 7 Days (L)', 'Used This Month (L)',
+  'Last Delivery', 'Last Dip / Stock-take', 'Updated'];
+var FUEL_STOCK_TYPED = ['Start Date', 'Starting Litres', 'Tank Capacity (L)', 'Low Level Warning (L)', 'Starting Meter Reading'];
+var FUEL_STOCK_CALC = ['Litres Left', 'Level Check', 'Delivered Since Start (L)', 'Used Since Start (L)', 'Used Last 7 Days (L)', 'Used This Month (L)',
+  'Last Delivery', 'Last Dip / Stock-take', 'Updated'];
+// Owner, 14 Dec 2026: diesel 8000 L and petrol 350 L in the tanks; the new petrol meter reads 11.
+var FUEL_STOCK_SEED = [
+  [TANK_DIESEL, 'Diesel', '2026-12-14', 8000, '', 1000, ''],
+  [TANK_PETROL, 'Petrol', '2026-12-14', 350, '', 50, 11],
+  [TANK_TRAILER, 'Diesel', '2026-12-14', '', 2000, '', '']
+];
+var FUEL_STOCK_NOTES = {
+  'Start Date': 'TYPE HERE. The date the Starting Litres were measured. Records dated on or after this date count. To start part-way through a day, add the time (e.g. 14/12/2026 15:00): then only records saved after that time count.',
+  'Starting Litres': 'TYPE HERE. Litres in the tank on the Start Date. A dip / stock-take on the fuel form also resets the balance.',
+  'Tank Capacity (L)': 'Optional. A balance above this is flagged.',
+  'Low Level Warning (L)': 'Optional. The tank is flagged LOW at or below this.',
+  'Starting Meter Reading': 'Optional. The pump meter reading on the Start Date. The first fill-up after it is filled in from this reading (petrol meter installed 14 Dec 2026 reading 11).',
+  'Litres Left': 'Worked out: Starting Litres + deliveries - litres pumped out since the Start Date (a dip resets it). Do not type here.',
+  'Used Last 7 Days (L)': 'Litres pumped out of this tank in the last 7 days (today included), from all fuel records.'
+};
+var FUEL_MOVES_HEADERS = ['Timestamp', 'Date', 'Entry Type', 'Fuel Type', 'Tank', 'Litres', 'Supplier', 'Docket / Invoice', 'How Measured', 'Done By', 'Notes',
+  'Book Balance Before (L)', 'Variance (L)', 'Balance After (L)', 'Stock Check'];
+// Before the Fuel Stock tab exists (or when its cells are blank). Keep in step with PETROL_METER_START in index.html.
+var DEFAULT_METER_START = { diesel: { date: '', reading: null }, petrol: { date: '2026-12-14', reading: 11 } };
+
+function fuelKey(v) { return /petrol/i.test(String(v || '')) ? 'petrol' : 'diesel'; }
+function tankRole(tank, fuel) {
+  if (/trailer/i.test(String(tank || ''))) return 'trailer';
+  if (/petrol/i.test(String(tank || '')) || fuelKey(fuel) === 'petrol') return 'petrol';
+  return 'diesel';
+}
+function roundL(n) { return n === null || n === undefined ? null : Math.round(n * 10) / 10; }
+function fmtL(n) {
+  var r = roundL(n);
+  var neg = r < 0; r = Math.abs(r);
+  var parts = String(r).split('.');
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (neg ? '-' : '') + parts.join('.') + ' L';
+}
+
+/** Start Date cell -> { ymd, ms }. ms is set only when a time of day was given. */
+function stockStart(v) {
+  if (v === null || v === undefined || v === '') return { ymd: '', ms: null };
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    if (isNaN(v.getTime())) return { ymd: '', ms: null };
+    var hasTime = v.getHours() !== 0 || v.getMinutes() !== 0;
+    return { ymd: svcYmd(v), ms: hasTime ? v.getTime() : null };
+  }
+  var s = String(v).trim();
+  var ymd = svcYmd(s);
+  var t = /(\d{1,2}):(\d{2})\s*(am|pm)?\s*$/i.exec(s);
+  if (!ymd || !t || !/[ T]\d{1,2}:\d{2}/.test(s)) return { ymd: ymd, ms: null };
+  var h = t[3] ? Number(t[1]) % 12 + (/pm/i.test(t[3]) ? 12 : 0) : Number(t[1]);
+  var ms = Date.parse(ymd + 'T' + svcPad(h) + ':' + t[2] + ':00+10:00'); // Brisbane, no daylight saving
+  return { ymd: ymd, ms: isNaN(ms) ? null : ms };
+}
+function afterStart(ev, start) {
+  if (!start.ymd) return true;
+  if (start.ms !== null) return ev.time !== null ? ev.time >= start.ms : ev.ymd > start.ymd;
+  return ev.ymd >= start.ymd;
+}
+
+/** The tank rows of the Fuel Stock tab: [{ row, tank, role, fuel, start, startLitres, capacity, low, startMeter }]. */
+function readStockTanks(ss) {
+  var sheet = ss.getSheetByName(FUEL_STOCK_SHEET);
+  if (!sheet || sheet.getLastRow() < 1) return null;
+  var width = Math.max(sheet.getLastColumn(), 1);
+  var values = sheet.getRange(1, 1, sheet.getLastRow(), width).getValues();
+  var headers = values[0].map(function (h) { return String(h).trim(); });
+  var c = function (h) { return headers.indexOf(h); };
+  if (c('Tank') === -1) return null;
+  var out = [];
+  for (var i = 1; i < values.length; i++) {
+    var name = String(values[i][c('Tank')] || '').trim();
+    if (!name) break; // the report starts after the first blank row
+    var get = function (h) { return c(h) === -1 ? '' : values[i][c(h)]; };
+    var fuel = String(get('Fuel') || '').trim() || (/petrol/i.test(name) ? 'Petrol' : 'Diesel');
+    out.push({ row: i + 1, tank: name, role: tankRole(name, fuel), fuel: fuel, start: stockStart(get('Start Date')),
+      startLitres: svcNum(get('Starting Litres')), capacity: svcNum(get('Tank Capacity (L)')), low: svcNum(get('Low Level Warning (L)')),
+      startMeter: svcNum(get('Starting Meter Reading')) });
+  }
+  return { sheet: sheet, headers: headers, tanks: out };
+}
+
+/** Where a fuel's pump meter starts: { date, reading } from the Fuel Stock tab, else the built-in default. */
+function meterStart(ss, fuel) {
+  var key = fuelKey(fuel);
+  var info = null;
+  try { info = readStockTanks(ss || SpreadsheetApp.getActiveSpreadsheet()); } catch (e) { info = null; }
+  if (info) {
+    var t = info.tanks.filter(function (x) { return x.role === key; })[0];
+    if (t) return { date: t.startMeter === null ? '' : t.start.ymd, reading: t.startMeter };
+  }
+  return { date: DEFAULT_METER_START[key].date, reading: DEFAULT_METER_START[key].reading };
+}
+/** Meter rows from the starting reading's date on (only when a starting reading is set). */
+function rowsFromMeterStart(rows, start) {
+  if (start.reading === null || start.reading === undefined || !start.date) return rows;
+  return rows.filter(function (r) {
+    var ymd = r.date || (r.time !== null ? svcYmd(new Date(r.time)) : '');
+    return !ymd || ymd >= start.date;
+  });
+}
+
+/** Every fuel movement: pumped out of a tank, delivered into one, dipped. Sorted oldest first. */
+function readFuelEvents(ss) {
+  var events = [];
+  var order = 0;
+  var fuel = ss.getSheetByName(FUEL_SHEET_NAME);
+  if (fuel && fuel.getLastRow() >= 2) {
+    var headers = fuel.getRange(1, 1, 1, Math.max(fuel.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h).trim(); });
+    var n = fuel.getLastRow() - 1;
+    var col = function (name) {
+      var c = headers.indexOf(name);
+      return c === -1 ? null : fuel.getRange(2, c + 1, n, 1).getValues().map(function (x) { return x[0]; });
+    };
+    var ts = col('Timestamp'), dt = col('Date'), ty = col('Fuel Type'), li = col('Litres'), fr = col('Filled From'), op = col('Opening Total'), cl = col('Closing Total'),
+      nt = col('Notes'), dm = col('Destination Machines'), by = col('Filled By');
+    for (var i = 0; i < n; i++) {
+      var type = ty ? String(ty[i] || '').trim().toLowerCase() : '';
+      if (type !== 'diesel' && type !== 'petrol') continue;
+      if (nt && /\btest\b/i.test(String(nt[i] || ''))) continue;
+      var from = fr ? String(fr[i] || '').trim() : '';
+      var opening = op ? svcNum(op[i]) : null, closing = cl ? svcNum(cl[i]) : null;
+      var litres = li ? svcNum(String(li[i]).replace(/,/g, '')) : null;
+      if (litres === null && opening !== null && closing !== null && closing >= opening) litres = roundL(closing - opening);
+      if (litres === null || litres <= 0) continue;
+      var base = { ymd: dt ? svcYmd(dt[i]) : '', time: ts ? timeOfStamp(ts[i]) : null, row: i + 2, by: by ? String(by[i] || '') : '' };
+      if (!base.ymd && base.time !== null) base.ymd = svcYmd(new Date(base.time));
+      var add = function (role, kind, l) { events.push({ role: role, kind: kind, litres: l, ymd: base.ymd, time: base.time, row: base.row, sheet: 'fuel', order: order++, by: base.by }); };
+      var mainRole = type === 'petrol' ? 'petrol' : 'diesel';
+      if (from === TRAILER_FILL_SOURCE) {
+        add('diesel', 'use', litres);            // out of the diesel tank, once
+        add('trailer', 'in', litres);            // into the trailer
+        var split = 0;
+        parseDestinationMachines(dm ? dm[i] : '').forEach(function (d) { split += d.litres || 0; });
+        if (split > 0) add('trailer', 'use', roundL(split)); // the machines listed on the fill got it from the trailer
+      } else if (from === 'From the diesel trailer (into a machine)') {
+        add('trailer', 'use', litres);           // the main tank is NOT reduced again
+      } else if (from === 'Farm bowser' || (!from && closing !== null)) {
+        add(mainRole, 'use', litres);
+      }
+      // Jerry can / drum and Service station do not come out of a farm tank.
+    }
+  }
+  var moves = ss.getSheetByName(FUEL_MOVES_SHEET);
+  if (moves && moves.getLastRow() >= 2) {
+    var mv = moves.getRange(1, 1, moves.getLastRow(), Math.max(moves.getLastColumn(), 1)).getValues();
+    var mh = mv[0].map(function (h) { return String(h).trim(); });
+    var g = function (r, h) { var c = mh.indexOf(h); return c === -1 ? '' : r[c]; };
+    for (var j = 1; j < mv.length; j++) {
+      var r = mv[j];
+      var entry = String(g(r, 'Entry Type') || '').trim().toLowerCase();
+      var kind = /deliver/.test(entry) ? 'delivery' : (/dip|stock/.test(entry) ? 'dip' : '');
+      if (!kind) continue;
+      if (/\btest\b/i.test(String(g(r, 'Notes') || ''))) continue;
+      var l = svcNum(String(g(r, 'Litres')).replace(/,/g, ''));
+      if (l === null || l < 0 || (kind === 'delivery' && l === 0)) continue;
+      var ev = { role: tankRole(g(r, 'Tank'), g(r, 'Fuel Type')), kind: kind, litres: l, ymd: svcYmd(g(r, 'Date')), time: timeOfStamp(g(r, 'Timestamp')),
+        row: j + 1, sheet: 'moves', order: order++, by: String(g(r, 'Done By') || ''), supplier: String(g(r, 'Supplier') || ''), docket: String(g(r, 'Docket / Invoice') || '') };
+      if (!ev.ymd && ev.time !== null) ev.ymd = svcYmd(new Date(ev.time));
+      events.push(ev);
+    }
+  }
+  events.sort(function (a, b) {
+    if (a.ymd !== b.ymd) return a.ymd < b.ymd ? -1 : 1;
+    var ta = a.time === null ? 0 : a.time, tb = b.time === null ? 0 : b.time;
+    if (ta !== tb) return ta - tb;
+    return a.order - b.order;
+  });
+  return events;
+}
+
+/** Works out every tank's balance. Returns { tanks: [...], moves: { row: {...} } } or null when there is no Fuel Stock tab. */
+function computeFuelStock(ss, today) {
+  var info = readStockTanks(ss);
+  if (!info) return null;
+  today = today || todayYmd();
+  var weekFrom = svcAddDays(today, -6), monthFrom = today.slice(0, 8) + '01';
+  var events = readFuelEvents(ss);
+  var moves = {};
+  var tanks = info.tanks.map(function (t) {
+    var s = { tank: t.tank, role: t.role, fuel: t.fuel, row: t.row, startYmd: t.start.ymd, startLitres: t.startLitres, capacity: t.capacity, low: t.low,
+      startMeter: t.startMeter, balance: t.startLitres === null ? 0 : t.startLitres, delivered: 0, used: 0, week: 0, month: 0, lastDelivery: null, lastDip: null };
+    events.forEach(function (ev) {
+      if (ev.role !== t.role) return;
+      if (ev.kind === 'use' && ev.ymd) {
+        if (ev.ymd >= weekFrom && ev.ymd <= today) s.week += ev.litres;
+        if (ev.ymd >= monthFrom && ev.ymd <= today) s.month += ev.litres;
+      }
+      var counted = afterStart(ev, t.start);
+      if (ev.sheet === 'moves' && !counted) { moves[ev.row] = { before: '', variance: '', after: '', check: 'Before the Fuel Stock start date (' + t.start.ymd + ') - not counted' }; return; }
+      if (!counted) return;
+      if (ev.kind === 'use') { s.balance -= ev.litres; s.used += ev.litres; }
+      else if (ev.kind === 'in') { s.balance += ev.litres; s.delivered += ev.litres; }
+      else if (ev.kind === 'delivery') {
+        var before = s.balance;
+        s.balance += ev.litres; s.delivered += ev.litres;
+        s.lastDelivery = { ymd: ev.ymd, litres: ev.litres, supplier: ev.supplier, docket: ev.docket };
+        moves[ev.row] = { before: roundL(before), variance: '', after: roundL(s.balance), check: 'Delivery added' };
+      } else if (ev.kind === 'dip') {
+        var book = s.balance;
+        var variance = roundL(ev.litres - book);
+        var noStart = t.startLitres === null && !s.lastDip;
+        s.lastDip = { ymd: ev.ymd, measured: ev.litres, book: roundL(book), variance: variance, noStart: noStart };
+        s.balance = ev.litres;
+        moves[ev.row] = { before: roundL(book), variance: noStart ? '' : variance, after: roundL(ev.litres),
+          check: noStart ? 'First dip - sets the balance' : dipText(variance) };
+      }
+    });
+    s.balance = roundL(s.balance); s.delivered = roundL(s.delivered); s.used = roundL(s.used); s.week = roundL(s.week); s.month = roundL(s.month);
+    s.haveStart = t.startLitres !== null || !!s.lastDip;
+    s.check = levelCheck(s);
+    return s;
+  });
+  return { tanks: tanks, moves: moves, today: today, info: info };
+}
+
+function dipText(variance) {
+  if (Math.abs(variance) <= DIP_TOLERANCE_L) return 'Matches the meters (within ' + DIP_TOLERANCE_L + ' L)';
+  return variance < 0 ? 'Dip ' + fmtL(-variance) + ' SHORT of the meters' : 'Dip ' + fmtL(variance) + ' OVER the meters';
+}
+function levelCheck(s) {
+  if (!s.haveStart) return 'Starting litres not entered - do a dip / stock-take on the fuel form, or type Starting Litres';
+  if (s.balance < 0) return 'Below zero (' + fmtL(s.balance) + ') - check the records or do a dip';
+  if (s.capacity !== null && s.balance > s.capacity + 0.5) return 'More than the tank holds (' + fmtL(s.capacity) + ') - check deliveries / starting litres';
+  if (s.low !== null && s.balance <= s.low) return 'LOW - ' + fmtL(s.balance) + ' left (warning at ' + fmtL(s.low) + ')';
+  return 'OK';
+}
+function niceYmd(ymd) { return ymd ? svcNiceDate(ymd) : ''; }
+
+/** What the phones get with ?action=lastmeter: the litres left in each tank. */
+function stockForPhone(ss) {
+  var st = null;
+  try { st = computeFuelStock(ss); } catch (e) { st = null; }
+  if (!st) return null;
+  return { asOf: new Date().toISOString(), tanks: st.tanks.map(function (t) {
+    return { tank: t.tank, role: t.role, litres: t.haveStart ? t.balance : null, check: t.check, low: t.low, capacity: t.capacity };
+  }) };
+}
+
+/** Writes the worked-out columns, the deliveries tab's balance columns and the report under the tank table. */
+function recalcFuelStock(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var st = computeFuelStock(ss);
+  if (!st) return null;
+  var sheet = st.info.sheet, headers = st.info.headers;
+  var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') + ' ' + svcPad(new Date().getHours()) + ':' + svcPad(new Date().getMinutes());
+  st.tanks.forEach(function (t) {
+    var put = {
+      'Litres Left': t.haveStart ? t.balance : '',
+      'Level Check': t.check,
+      'Delivered Since Start (L)': t.delivered,
+      'Used Since Start (L)': t.used,
+      'Used Last 7 Days (L)': t.week,
+      'Used This Month (L)': t.month,
+      'Last Delivery': t.lastDelivery ? niceYmd(t.lastDelivery.ymd) + ': ' + fmtL(t.lastDelivery.litres) + (t.lastDelivery.supplier ? ' from ' + t.lastDelivery.supplier : '') + (t.lastDelivery.docket ? ' (docket ' + t.lastDelivery.docket + ')' : '') : '',
+      'Last Dip / Stock-take': t.lastDip ? niceYmd(t.lastDip.ymd) + ': dip ' + fmtL(t.lastDip.measured) + (t.lastDip.noStart ? ' (first dip, sets the balance)' : ' vs meters ' + fmtL(t.lastDip.book) + ' - ' + dipText(t.lastDip.variance)) : '',
+      'Updated': stamp
+    };
+    Object.keys(put).forEach(function (h) { setCell(sheet, t.row, headers, h, put[h]); });
+  });
+  // Balance columns on the deliveries & dips tab
+  var mv = ss.getSheetByName(FUEL_MOVES_SHEET);
+  if (mv && mv.getLastRow() >= 2) {
+    var mh = mv.getRange(1, 1, 1, Math.max(mv.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h).trim(); });
+    var cols = ['Book Balance Before (L)', 'Variance (L)', 'Balance After (L)', 'Stock Check'];
+    cols.forEach(function (h) {
+      if (mh.indexOf(h) === -1) { mv.getRange(1, mh.length + 1, 1, 1).setValues([[h]]).setFontWeight('bold'); mh.push(h); }
+    });
+    var n = mv.getLastRow() - 1;
+    cols.forEach(function (h, k) {
+      var key = ['before', 'variance', 'after', 'check'][k];
+      var vals = [];
+      for (var r = 2; r <= n + 1; r++) { var m = st.moves[r]; vals.push([m ? m[key] : '']); }
+      mv.getRange(2, mh.indexOf(h) + 1, n, 1).setValues(vals);
+    });
+  }
+  writeStockReport(ss, sheet, st);
+  return st;
+}
+
+/** The report under the tank table: recent deliveries and dips, and litres used per month. */
+function writeStockReport(ss, sheet, st) {
+  var first = st.info.tanks.length ? st.info.tanks[st.info.tanks.length - 1].row + 2 : 6;
+  var width = 10;
+  var clearRows = Math.max(sheet.getLastRow() - first + 1, 0);
+  if (clearRows > 0) sheet.getRange(first, 1, clearRows, Math.max(sheet.getLastColumn(), width)).clearContent();
+  var out = [];
+  var pad = function (row) { while (row.length < width) row.push(''); return row; };
+  out.push(pad(['Recent deliveries and dips / stock-takes (newest first)']));
+  out.push(pad(['Date', 'Tank', 'Entry', 'Litres', 'Supplier', 'Docket', 'Book Balance Before (L)', 'Variance (L)', 'Balance After (L)', 'Done By / Check']));
+  var events = readFuelEvents(ss).filter(function (e) { return e.sheet === 'moves'; }).reverse().slice(0, 20);
+  var roleName = {};
+  st.tanks.forEach(function (t) { roleName[t.role] = t.tank; });
+  if (!events.length) out.push(pad(['No deliveries or dips recorded yet. Record them on the Diesel & Petrol form ("What are you recording?").']));
+  events.forEach(function (e) {
+    var m = st.moves[e.row] || {};
+    out.push(pad([niceYmd(e.ymd), roleName[e.role] || e.role, e.kind === 'delivery' ? 'Delivery' : 'Dip / stock-take', e.litres, e.supplier || '', e.docket || '',
+      m.before === undefined ? '' : m.before, m.variance === undefined ? '' : m.variance, m.after === undefined ? '' : m.after, [e.by, m.check].filter(String).join(' - ')]));
+  });
+  out.push(pad(['']));
+  out.push(pad(['Litres pumped out per month (all fuel records)']));
+  var roles = st.tanks.map(function (t) { return t.role; });
+  out.push(pad(['Month'].concat(st.tanks.map(function (t) { return t.tank; }))));
+  var months = {};
+  readFuelEvents(ss).forEach(function (e) {
+    if (e.kind !== 'use' || !e.ymd) return;
+    var k = e.ymd.slice(0, 7);
+    months[k] = months[k] || {};
+    months[k][e.role] = (months[k][e.role] || 0) + e.litres;
+  });
+  var keys = Object.keys(months).sort().reverse().slice(0, 12);
+  if (!keys.length) out.push(pad(['No fuel records yet.']));
+  keys.forEach(function (k) { out.push(pad([k].concat(roles.map(function (r) { return roundL(months[k][r] || 0); })))); });
+  sheet.getRange(first, 1, out.length, width).setValues(out);
+  try {
+    sheet.getRange(first, 1, 1, 1).setFontWeight('bold');
+    sheet.getRange(first + 1, 1, 1, width).setFontWeight('bold');
+  } catch (e) {}
+}
+
+/** Orange Level Check unless it says OK; orange Last Dip when the dip was SHORT or OVER. Safe to run again. */
+function highlightFuelStock(sheet, headers, rows) {
+  var colLetter = function (n) {
+    var letter = '';
+    for (; n > 0; n = Math.floor((n - 1) / 26)) letter = String.fromCharCode(65 + ((n - 1) % 26)) + letter;
+    return letter;
+  };
+  var kept = (sheet.getConditionalFormatRules() || []).filter(function (r) {
+    try { return r.getBooleanCondition().getCriteriaValues().join('').indexOf('kinaginfuelstock') === -1; } catch (e) { return true; }
+  });
+  var add = function (heading, test) {
+    var c = headers.indexOf(heading) + 1;
+    if (!c) return;
+    var L = colLetter(c);
+    kept.push(SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=AND(N("kinaginfuelstock")=0,' + test.replace(/X/g, '$' + L + '2') + ')')
+      .setBackground('#fcd5a5').setFontColor('#7a3b00').setBold(true)
+      .setRanges([sheet.getRange(2, c, Math.max(rows, 1), 1)])
+      .build());
+  };
+  add('Level Check', 'LEN(X)>0,LEFT(X,2)<>"OK"');
+  add('Last Dip / Stock-take', 'OR(ISNUMBER(SEARCH("SHORT",X)),ISNUMBER(SEARCH("OVER",X)))');
+  sheet.setConditionalFormatRules(kept);
+}
+
+/** Creates the Fuel Stock and Fuel Deliveries & Dips tabs when missing. Existing rows and typed values are never overwritten. */
+function setupFuelStock(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(FUEL_STOCK_SHEET);
+  var created = false;
+  if (!sheet) { sheet = ss.insertSheet(FUEL_STOCK_SHEET); created = true; }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, FUEL_STOCK_HEADERS.length).setValues([FUEL_STOCK_HEADERS]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  } else {
+    var have = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h).trim(); });
+    var missing = FUEL_STOCK_HEADERS.filter(function (h) { return have.indexOf(h) === -1; });
+    if (missing.length) sheet.getRange(1, have.length + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
+  }
+  var info = readStockTanks(ss);
+  var headers = info.headers;
+  var haveRoles = {};
+  info.tanks.forEach(function (t) { haveRoles[t.role] = true; });
+  var nextRow = info.tanks.length ? info.tanks[info.tanks.length - 1].row + 1 : 2;
+  var added = 0;
+  FUEL_STOCK_SEED.forEach(function (seed) {
+    if (haveRoles[tankRole(seed[0], seed[1])]) return;
+    // insert above any report rows so the tank table stays one block
+    if (sheet.getLastRow() >= nextRow && sheet.insertRowBefore) sheet.insertRowBefore(nextRow);
+    var row = headers.map(function (h) {
+      var k = ['Tank', 'Fuel', 'Start Date', 'Starting Litres', 'Tank Capacity (L)', 'Low Level Warning (L)', 'Starting Meter Reading'].indexOf(h);
+      return k === -1 ? '' : seed[k];
+    });
+    sheet.getRange(nextRow, 1, 1, row.length).setValues([row]);
+    nextRow++; added++;
+  });
+  info = readStockTanks(ss);
+  var rows = info.tanks.length;
+  try {
+    FUEL_STOCK_TYPED.forEach(function (h) {
+      var c = headers.indexOf(h) + 1;
+      if (c) sheet.getRange(2, c, rows, 1).setBackground('#fff2cc');
+    });
+    var dc = headers.indexOf('Start Date') + 1;
+    if (dc) sheet.getRange(2, dc, rows, 1).setNumberFormat('dd/mm/yyyy');
+    Object.keys(FUEL_STOCK_NOTES).forEach(function (h) {
+      var c = headers.indexOf(h) + 1;
+      if (c) sheet.getRange(1, c, 1, 1).setNote(FUEL_STOCK_NOTES[h]);
+    });
+    highlightFuelStock(sheet, headers, rows);
+  } catch (e) {}
+  var mv = ss.getSheetByName(FUEL_MOVES_SHEET);
+  if (!mv) mv = ss.insertSheet(FUEL_MOVES_SHEET);
+  if (mv.getLastRow() === 0) {
+    var mh = getHeadersForType('fuelstock');
+    mv.getRange(1, 1, 1, mh.length).setValues([mh]).setFontWeight('bold');
+    mv.setFrozenRows(1);
+  }
+  var st = recalcFuelStock(ss);
+  return { created: created, added: added, stock: st };
+}
+
+function setupFuelStockMenu() {
+  var r = setupFuelStock();
+  var lines = (r.stock ? r.stock.tanks : []).map(function (t) { return t.tank + ': ' + (t.haveStart ? fmtL(t.balance) : 'starting litres not set') + ' (' + t.check + ')'; });
+  showMessage('Fuel Stock is set up. Yellow cells are yours to change (start date, starting litres, capacity, low-level warning, starting meter reading).\n\n' + lines.join('\n'));
+}
+function recalcFuelStockMenu() {
+  var st = recalcFuelStock();
+  if (!st) { showMessage('There is no Fuel Stock tab yet. Use Kinagin > Set up fuel stock first.'); return; }
+  showMessage(st.tanks.map(function (t) { return t.tank + ': ' + (t.haveStart ? fmtL(t.balance) : 'starting litres not set') + ' (' + t.check + ')'; }).join('\n'));
+}
+// ==== end Version 11 ====
 
 // Version 5: the sync key is required. Returns null when the key is right, else an error object.
 function keyProblem(provided) {
@@ -1734,6 +2207,13 @@ function doPost(e) {
     var service = null;
     if (type === 'fuel' || type === 'service') {
       try { service = updateScheduleFromRecord(ss, type, data); } catch (svcErr) { service = { error: String(svcErr) }; }
+    }
+    // Version 11: tank balances (the record is already saved; a problem here must not make the phone resend it).
+    if (type === 'fuel' || type === 'fuelstock') {
+      try {
+        if (ss.getSheetByName(FUEL_STOCK_SHEET)) recalcFuelStock(ss);
+        else if (type === 'fuelstock') setupFuelStock(ss);
+      } catch (stockErr) {}
     }
     var reply = { status: 'ok', sheet: sheetName, id: data.id, version: SCRIPT_VERSION };
     if (service) reply.service = service;
@@ -1960,6 +2440,9 @@ function getHeadersForType(type) {
     case 'training':
       base = ['Timestamp', 'Date', 'Trainee', 'Topic', 'Trainer / Provider', 'Expiry', 'Certificate No.', 'Competency Checked', 'Notes'];
       break;
+    case 'fuelstock':
+      base = FUEL_MOVES_HEADERS.slice();
+      break;
     case 'service':
       base = ['Timestamp', 'Date', 'Asset ID', 'Asset', 'Service Type', 'Odometer (km)', 'Engine Hours', 'Work Done', 'Parts Used', 'Done By', 'Cost ($)', 'Photo', 'Notes'];
       break;
@@ -2056,6 +2539,12 @@ function buildValueMap(data, type) {
         'Hours/Odo': d('hours'), 'Filled By': d('operator'), 'Signature': d('signature'),
         'Filled From': d('fillSource'), 'Odometer (km)': d('odometer'), 'Engine Hours': d('engineHours'),
         'Meter Gap (L)': d('meterGap')
+      });
+      break;
+    case 'fuelstock':
+      add({
+        'Entry Type': d('entryType'), 'Fuel Type': d('fuelType'), 'Tank': d('tank'), 'Litres': d('litres'),
+        'Supplier': d('supplier'), 'Docket / Invoice': d('docket'), 'How Measured': d('dipMethod'), 'Done By': d('operator')
       });
       break;
     case 'service':
@@ -2166,7 +2655,9 @@ function doGet(e) {
       if (badMeterKey) {
         result = badMeterKey;
       } else {
-        result = { status: 'ok', version: SCRIPT_VERSION, diesel: lastDieselMeter(SpreadsheetApp.getActiveSpreadsheet()) };
+        var meterSs = SpreadsheetApp.getActiveSpreadsheet();
+        result = { status: 'ok', version: SCRIPT_VERSION, diesel: lastDieselMeter(meterSs), petrol: lastMeterFor(meterSs, 'petrol'),
+          meterStart: { diesel: meterStart(meterSs, 'diesel'), petrol: meterStart(meterSs, 'petrol') }, stock: stockForPhone(meterSs) };
       }
     } else if (params.action === 'chemicals') {
       var badChemKey = keyProblem(params.token);
@@ -2177,7 +2668,7 @@ function doGet(e) {
       }
     } else if (params.ping) {
       // Open on purpose (no data): lets a phone check the address and the script version.
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true, readings: true, lastMeter: true };
+      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true, readings: true, lastMeter: true, petrolMeter: true, fuelStock: true };
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (keyProblem(params.token)) {

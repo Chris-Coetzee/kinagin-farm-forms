@@ -193,6 +193,7 @@ async function main() {
   const execUrl = mock.origin + FAKE_URL_PATH;
   const browser = await chromium.launch({
     headless: true,
+    ...(require('fs').existsSync('/usr/bin/google-chrome') ? { executablePath: '/usr/bin/google-chrome' } : {}),
     args: ['--no-sandbox', '--use-fake-ui-for-media-stream']
   });
 

@@ -900,12 +900,21 @@
       <div id="fuelServiceWarn" class="service-warn" style="display:none;" role="alert"></div>
       <form onsubmit="return saveForm(event, 'fuel')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="field"><label>What are you recording?</label>
+          <select name="entryKind" id="fuelEntry" onchange="fuelEntryChanged()">
+            <option value="fill">Fuel put into a machine (fill-up)</option>
+            <option value="delivery">Fuel delivery – the farm tank was filled</option>
+            <option value="dip">Tank dip / stock-take – litres in the tank</option>
+          </select>
+        </div>
+        <div id="fuelTankLevels" class="meter-note auto" style="display:none;" role="status"></div>
         <div class="field"><label>Fuel Type</label>
           <select name="fuelType" required onchange="fuelTypeChanged()">
             <option value="Diesel">Diesel</option>
             <option value="Petrol">Petrol</option>
           </select>
         </div>
+        <div id="fuelFillFields">
         <div class="field" id="fuelVehicleBox"><label>Vehicle or machine</label>
           <select name="vehiclePick" id="fuelVehicle" required onchange="fuelVehicleChanged()"></select>
           <p class="note">List from the asset register. Not on the list? Choose Other and say what it was in Notes.</p>
@@ -930,7 +939,7 @@
         <div id="fuelMeterBox">
           <div class="row2">
             <div class="field"><label id="openingLabel">Bowser opening reading</label><input type="number" id="openingTotal" name="openingTotal" step="0.1" min="0" inputmode="decimal" required oninput="openingTyped()"></div>
-            <div class="field"><label>Bowser closing reading</label><input type="number" id="closingTotal" name="closingTotal" step="0.1" min="0" inputmode="decimal" required oninput="updateFuelLitres()"></div>
+            <div class="field"><label id="closingLabel">Bowser closing reading</label><input type="number" id="closingTotal" name="closingTotal" step="0.1" min="0" inputmode="decimal" required oninput="updateFuelLitres()"></div>
           </div>
           <div id="openingAutoBox" class="meter-note" style="display:none;" role="status"></div>
           <p class="note" id="fuelMeterNote" style="margin:-8px 0 12px;"></p>
@@ -944,11 +953,33 @@
         <label class="checkline" id="fuelNoMeterBox" style="display:none; margin:-6px 0 16px;">
           <input type="checkbox" id="fuelNoMeter" name="noMeter" onchange="fuelNoMeterChanged()"> No meter installed on this machine
         </label>
-        <div class="field"><label>Filled By</label>
+        </div>
+        <div id="fuelStockFields" style="display:none;">
+          <div class="field" id="fuelStockTankBox"><label>Which tank</label>
+            <select name="stockTank" id="fuelStockTank">
+              <option value="main">Main diesel tank (bowser)</option>
+              <option value="trailer">Diesel trailer (OM30)</option>
+            </select>
+          </div>
+          <div class="field"><label id="fuelStockLitresLabel">Litres delivered</label><input type="text" id="fuelStockLitres" name="stockLitres" inputmode="decimal" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
+          <div class="row2" id="fuelDeliveryFields">
+            <div class="field"><label>Supplier (optional)</label><input type="text" name="supplier" id="fuelSupplier" autocomplete="off"></div>
+            <div class="field"><label>Docket / invoice no. (optional)</label><input type="text" name="docket" id="fuelDocket" autocomplete="off"></div>
+          </div>
+          <div class="field" id="fuelDipMethodBox"><label>How was it measured?</label>
+            <select name="dipMethod" id="fuelDipMethod">
+              <option>Dip stick</option>
+              <option>Tank gauge</option>
+              <option>Other (say in Notes)</option>
+            </select>
+          </div>
+          <p class="note" id="fuelStockNote" style="margin:-8px 0 12px;"></p>
+        </div>
+        <div class="field"><label id="fuelOperatorLabel">Filled By</label>
           <select name="operator" class="people" required></select>
         </div>
         <div class="field"><label>Notes</label><textarea name="notes" id="fuelNotes"></textarea></div>
-        <div class="field">
+        <div class="field" id="fuelSignatureBox">
           <label>Signature</label>
           <canvas id="fuelSignature" width="600" height="180" style="width:100%; height:140px; border:1px solid #ccc; border-radius:8px; background:#fff; touch-action:none;"></canvas>
           <button type="button" class="secondary" onclick="clearFuelSignature()">Clear signature</button>
@@ -1620,7 +1651,8 @@
       harvest: 'Harvest', fuel: 'Fuel', chemical: 'Chemical stock', calibration: 'Calibration',
       maintenance: 'Maintenance / cleaning', car: 'Corrective action', training: 'Training', visitor: 'Visitor',
       chemauth: 'Chemical authorisation', bait: 'Bait station check', pestsighting: 'Pest sighting', complaint: 'Complaint',
-      packing: 'Packing record', process: 'Process monitoring', compost: 'Compost treatment', service: 'Machinery service'
+      packing: 'Packing record', process: 'Process monitoring', compost: 'Compost treatment', service: 'Machinery service',
+      fuelstock: 'Fuel delivery / tank dip'
     };
     // Built-in list used until the Assets tab has been downloaded (and if it never is).
     // Generated from Assets_import.csv (register 30 Nov 2026): the vehicles that were on the old fuel list,
@@ -1846,7 +1878,7 @@
       document.querySelectorAll('.success').forEach(function (el) { el.style.display = 'none'; });
       setDefaultDates(view);
       restoreCompletedBy(view);
-      if (id === 'fuel') { setupFuelSignature(); fillFuelVehicles(); fuelTypeChanged(); refreshLastMeter(); }
+      if (id === 'fuel') { setupFuelSignature(); fillFuelVehicles(); fuelEntryChanged(); renderTankLevels(); refreshLastMeter(); }
       if (id === 'service') fillServiceAssets();
       if (id === 'spray') updateSprayEhd();
       if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
@@ -2725,6 +2757,16 @@
         }
         if (result.status === 'caution' && !confirm('A recent spray on this block has no withholding period recorded. Have you checked the label? Tap OK to save.')) return 'cancel';
       }
+      if (type === 'fuelstock') {
+        const kind = fuelEntryKind();
+        const raw = String(form.elements['stockLitres'].value || '').trim();
+        const l = SVC.num(raw);
+        if (raw === '' || l === null) return kind === 'delivery' ? 'Enter the litres delivered (from the docket).' : 'Enter the litres in the tank (from the dip or gauge).';
+        if (kind === 'delivery' && l <= 0) return 'Enter the litres delivered (more than 0).';
+        if (l < 0) return 'Litres cannot be below 0.';
+        if (l > STOCK_MAX_LITRES) return 'Litres (' + l + ') is more than ' + STOCK_MAX_LITRES + ' L. Check the number.';
+        return '';
+      }
       if (type === 'fuel') {
         const fuelPick = form.elements['vehiclePick'];
         if (fuelSourceKind() !== 'trailerFill' && fuelPick.value === 'Other' && !form.elements['notes'].value.trim()) return 'Notes are required when vehicle is Other.';
@@ -2770,21 +2812,12 @@
           const diff = Math.round((closing - opening) * 10) / 10;
           if (diff > FUEL_MAX_LITRES) return 'Closing minus opening is ' + diff + ' L, more than ' + FUEL_MAX_LITRES + ' L. Check both meter readings.';
           if (Math.abs(diff - litres) > 0.5 && !confirm('Litres (' + litres + ') does not match closing minus opening (' + diff + '). Save anyway?')) return 'cancel';
-          if (form.elements['fuelType'].value === 'Diesel') {
-            // Diesel: the opening should be the last diesel closing (filled in by the form). Anything else is flagged in the Sheet.
-            const info = lastDieselClosing();
-            const check = openingCheckFor(opening, info, fuelOpening.auto && !fuelOpening.manual);
-            // No pop-up (owner, 10 Dec 2026): a mismatched opening is saved and flagged in the Sheet's Opening Check column / report.
-            if (/^Manually changed/.test(check) && info && !info.suspect) form.dataset.meterGap = String(Math.round((opening - info.closing) * 10) / 10);
-            form.dataset.openingCheck = check;
-          } else {
-            const last = lastBowserClosing(form.elements['fuelType'].value);
-            if (last !== null && Math.abs(opening - last) > 0.5) {
-              const gap = Math.round((opening - last) * 10) / 10;
-              if (!confirm('The last bowser closing reading saved on this phone was ' + last + '. This opening reading is ' + opening + ' (gap ' + gap + ' L). Save anyway?')) return 'cancel';
-              form.dataset.meterGap = String(gap);
-            }
-          }
+          // Diesel and petrol (own meter since 14 Dec 2026): the opening should be the last closing of the same fuel
+          // (filled in by the form). Anything else is flagged in the Sheet's Opening Check column / report, with no pop-up.
+          const info = lastMeterClosing(form.elements['fuelType'].value);
+          const check = openingCheckFor(opening, info, fuelOpening.auto && !fuelOpening.manual);
+          if (/^Manually changed/.test(check) && info && !info.suspect) form.dataset.meterGap = String(Math.round((opening - info.closing) * 10) / 10);
+          form.dataset.openingCheck = check;
         }
         // Machines get fewer or more litres than the bowser gave: saved, but flagged in the Sheet (no pop-up).
         if (destLinesOk) {
@@ -2866,6 +2899,22 @@
     }
 
     function addTypeFields(type, form, record) {
+      if (type === 'fuelstock') {
+        // Only the delivery / dip fields travel; the fill-up fields of the same form are dropped.
+        const kind = fuelEntryKind();
+        const fuelType = record.fuelType === 'Petrol' ? 'Petrol' : 'Diesel';
+        const tank = fuelType === 'Petrol' ? 'Petrol tank' : (kind === 'dip' && record.stockTank === 'trailer' ? 'Diesel trailer (' + DIESEL_TRAILER.id + ')' : 'Diesel tank');
+        const keep = ['type', 'timestamp', 'id', 'recordId', 'business', 'formVersion', 'savedOnPhone', 'date', 'operator', 'notes', 'completedBy'];
+        Object.keys(record).forEach(function (k) { if (keep.indexOf(k) === -1) delete record[k]; });
+        record.entryType = kind === 'delivery' ? 'Delivery' : 'Stock-take';
+        record.fuelType = fuelType;
+        record.tank = tank;
+        record.litres = SVC.num(form.elements['stockLitres'].value);
+        record.supplier = kind === 'delivery' ? String(form.elements['supplier'].value || '').trim() : '';
+        record.docket = kind === 'delivery' ? String(form.elements['docket'].value || '').trim() : '';
+        record.dipMethod = kind === 'dip' ? form.elements['dipMethod'].value : '';
+        return;
+      }
       if (type === 'spray') {
         const products = collectSprayProducts();
         const ehd = computeEhd(record.date, products);
@@ -3036,13 +3085,15 @@
         return false;
       }
       if (!validateRequired(form)) return false;
-      const problem = checkForm(type, form);
+      // The Diesel & Petrol form also records fuel deliveries and tank dips (saved as their own record type, Dec 2026).
+      const recType = type === 'fuel' && fuelEntryKind() !== 'fill' ? 'fuelstock' : type;
+      const problem = checkForm(recType, form);
       if (problem) {
         if (problem !== 'cancel') alert(problem);
         return false;
       }
-      const record = baseRecord(type, form);
-      addTypeFields(type, form, record);
+      const record = baseRecord(recType, form);
+      addTypeFields(recType, form, record);
       if (record.completedBy) localStorage.setItem('kinaginLastCompletedBy', record.completedBy);
 
       function finishSave() {
@@ -4371,15 +4422,63 @@
       }
     }
 
-    // The diesel trailer options are for diesel only (petrol has no trailer / meter).
+    // ---- Fuel deliveries and tank dips (Dec 2026): same form, saved as a 'fuelstock' record ----
+    const STOCK_MAX_LITRES = 50000;
+    function fuelEntryKind() {
+      const el = document.getElementById('fuelEntry');
+      return el && (el.value === 'delivery' || el.value === 'dip') ? el.value : 'fill';
+    }
+    function fuelEntryChanged() {
+      const kind = fuelEntryKind();
+      if (kind === 'fill') {
+        document.getElementById('fuelFillFields').style.display = '';
+        document.getElementById('fuelSignatureBox').style.display = '';
+        document.getElementById('fuelStockFields').style.display = 'none';
+        document.getElementById('fuelOperatorLabel').textContent = 'Filled By';
+        setRequired(document.getElementById('fuelStockLitres'), false);
+        setRequired(document.getElementById('fuelSource'), true);
+        setRequired(document.getElementById('fuelLitres'), true);
+        fuelTypeChanged();
+        return;
+      }
+      fuelTypeChanged();
+      applyStockMode();
+    }
+    // Delivery / dip: hide the fill-up fields and switch their 'required' off (hidden required fields block saving).
+    function applyStockMode() {
+      const kind = fuelEntryKind();
+      if (kind === 'fill') return;
+      const diesel = document.querySelector('#fuel form').elements['fuelType'].value !== 'Petrol';
+      document.getElementById('fuelFillFields').style.display = 'none';
+      document.getElementById('fuelSignatureBox').style.display = 'none';
+      document.getElementById('fuelStockFields').style.display = '';
+      ['fuelVehicle', 'fuelSource', 'openingTotal', 'closingTotal', 'fuelLitres', 'fuelNotes'].forEach(function (id) { setRequired(document.getElementById(id), false); });
+      setRequired(document.getElementById('fuelStockLitres'), true);
+      document.getElementById('fuelDeliveryFields').style.display = kind === 'delivery' ? '' : 'none';
+      document.getElementById('fuelDipMethodBox').style.display = kind === 'dip' ? '' : 'none';
+      document.getElementById('fuelStockTankBox').style.display = kind === 'dip' && diesel ? '' : 'none';
+      document.getElementById('fuelStockLitresLabel').textContent = kind === 'delivery' ? 'Litres delivered (from the docket)' : 'Litres in the tank now';
+      document.getElementById('fuelOperatorLabel').textContent = kind === 'delivery' ? 'Received by' : 'Checked by';
+      document.getElementById('fuelStockNote').textContent = kind === 'delivery'
+        ? 'Adds these litres to the ' + (diesel ? 'diesel' : 'petrol') + ' tank balance on the Fuel Stock tab.'
+        : 'Sets the tank balance to this number. The difference from the pump meters is shown on the Fuel Stock tab.';
+    }
+
+    // The diesel trailer options are for diesel only (petrol has no trailer).
+    let lastFuelTypeSeen = null;
     function fuelTypeChanged() {
       const petrol = document.querySelector('#fuel form').elements['fuelType'].value === 'Petrol';
+      // A different fuel has its own meter: start the opening reading again.
+      const now = petrol ? 'Petrol' : 'Diesel';
+      if (lastFuelTypeSeen !== null && lastFuelTypeSeen !== now) { resetFuelOpening(); document.getElementById('openingTotal').value = ''; }
+      lastFuelTypeSeen = now;
       const src = document.getElementById('fuelSource');
       Array.prototype.forEach.call(src.options, function (o) {
         if (o.value === TRAILER_FILL || o.value === TRAILER_OUT) { o.hidden = petrol; o.disabled = petrol; }
       });
       if (petrol && isTrailerKind(fuelSourceKind())) src.value = 'Farm bowser';
       fuelSourceChanged();
+      applyStockMode();
     }
 
     function fuelSourceChanged() {
@@ -4401,11 +4500,7 @@
         applyDieselOpening();
       } else {
         applyDieselOpening();
-        const type = document.querySelector('#fuel form').elements['fuelType'].value;
-        const last = lastBowserClosing(type);
-        const opening = document.getElementById('openingTotal');
-        if (type !== 'Diesel' && last !== null && !opening.value) opening.placeholder = 'Last closing on this phone: ' + last;
-        else if (type === 'Diesel') opening.placeholder = '';
+        document.getElementById('openingTotal').placeholder = '';
       }
       updateFuelMeterBoxes();
     }
@@ -4422,15 +4517,48 @@
       const box = document.getElementById('openingAutoBox');
       if (box) { box.style.display = 'none'; box.innerHTML = ''; }
       const label = document.getElementById('openingLabel');
-      if (label) label.textContent = 'Bowser opening reading';
+      if (label) label.textContent = meterName() + ' opening reading';
+      const cl = document.getElementById('closingLabel');
+      if (cl) cl.textContent = meterName() + ' closing reading';
+    }
+    // Diesel goes through the bowser meter; petrol through its own petrol pump meter (installed 14 Dec 2026).
+    function meterName() {
+      const f = document.querySelector('#fuel form');
+      return f && f.elements['fuelType'].value === 'Petrol' ? 'Petrol pump' : 'Bowser';
     }
 
-    // The newest diesel bowser closing: from this phone's records and the copy of the Sheet's answer, whichever is newer.
-    // Returns { closing, suspect, source, date, by } or null when nothing is known.
-    function lastDieselClosing() {
+    // Petrol meter installed 14 Dec 2026 reading 11 (owner). Used until the phone has the Sheet's Fuel Stock values.
+    // Keep in step with DEFAULT_METER_START in GoogleAppsScript.js.
+    const PETROL_METER_START = { date: '2026-12-14', reading: 11 };
+    function readLastMeterCache() {
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(LAST_METER_KEY) || 'null'); } catch (e) {}
+      return cached && cached.url === getSyncUrl() ? cached : null;
+    }
+    // { date, reading } where a fuel's pump meter starts (records dated before it are ignored for that fuel).
+    function meterStartFor(fuel) {
+      const key = fuel === 'Petrol' ? 'petrol' : 'diesel';
+      const cached = readLastMeterCache();
+      if (cached && cached.meterStart && cached.meterStart[key] && typeof cached.meterStart[key] === 'object') {
+        const m = cached.meterStart[key];
+        return { date: String(m.date || ''), reading: typeof m.reading === 'number' ? m.reading : null };
+      }
+      return key === 'petrol' ? PETROL_METER_START : { date: '', reading: null };
+    }
+    function meterStartTime(ymd) { return Date.parse(ymd + 'T00:00:00+10:00') || 0; }
+
+    // The newest pump closing of one fuel: from this phone's records, the copy of the Sheet's answer and the starting
+    // meter reading, whichever is newest. Returns { closing, suspect, source, date, by, fromStart } or null.
+    function lastMeterClosing(fuel) {
+      fuel = fuel === 'Petrol' ? 'Petrol' : 'Diesel';
+      const key = fuel.toLowerCase();
+      const start = meterStartFor(fuel);
+      const fromStart = start.reading !== null && start.reading !== undefined && !!start.date;
       const candidates = [];
       loadRecords().forEach(function (r) {
-        if (r.type !== 'fuel' || r.fuelType !== 'Diesel' || r.fillSource === 'Jerry can / drum' || r.fillSource === 'Service station' || r.fillSource === TRAILER_OUT) return;
+        if (r.type !== 'fuel' || r.fuelType !== fuel) return;
+        if (fuel === 'Diesel' ? (r.fillSource === 'Jerry can / drum' || r.fillSource === 'Service station' || r.fillSource === TRAILER_OUT) : (r.fillSource && r.fillSource !== 'Farm bowser')) return;
+        if (fromStart && r.date && r.date < start.date) return;
         const closing = parseFloat(r.closingTotal);
         if (r.closingTotal === '' || r.closingTotal === undefined || isNaN(closing)) return;
         const opening = parseFloat(r.openingTotal);
@@ -4438,24 +4566,26 @@
         const t = Date.parse(r.timestamp || '') || 0;
         candidates.push({ closing: closing, suspect: !isNaN(diff) && (diff < 0 || diff > FUEL_MAX_LITRES), time: t, source: 'this phone', date: r.date || '', by: r.operator || '' });
       });
-      let cached = null;
-      try { cached = JSON.parse(localStorage.getItem(LAST_METER_KEY) || 'null'); } catch (e) {}
-      if (cached && cached.url === getSyncUrl() && cached.diesel && typeof cached.diesel.closing === 'number') {
-        const d = cached.diesel;
-        candidates.push({ closing: d.closing, suspect: !!d.suspect, time: Date.parse(d.timestamp || '') || 0, source: 'the Google Sheet', date: d.date || '', by: d.by || '' });
+      const cached = readLastMeterCache();
+      if (cached && cached[key] && typeof cached[key].closing === 'number') {
+        const d = cached[key];
+        candidates.push({ closing: d.closing, suspect: !!d.suspect, time: d.fromStart ? meterStartTime(d.date) : (Date.parse(d.timestamp || '') || 0), source: d.fromStart ? 'the starting meter reading' : 'the Google Sheet', date: d.date || '', by: d.by || '', fromStart: !!d.fromStart });
       }
+      if (fromStart) candidates.push({ closing: start.reading, suspect: false, time: meterStartTime(start.date), source: 'the starting meter reading', date: start.date, by: '', fromStart: true });
       if (!candidates.length) return null;
-      candidates.sort(function (a, b) { return b.time - a.time; });
+      candidates.sort(function (a, b) { return b.time - a.time || (a.fromStart ? 1 : 0) - (b.fromStart ? 1 : 0); });
       return candidates[0];
     }
+    function lastDieselClosing() { return lastMeterClosing('Diesel'); }
 
     // Same words as the Sheet's script (openingCheckText in GoogleAppsScript.js).
     function openingCheckFor(opening, info, auto) {
       const fmt = function (n) { return String(Math.round(n * 10) / 10); };
       if (info && info.suspect) return 'Last closing looked wrong (' + fmt(info.closing) + ') - opening typed by hand';
       if (!info) return 'No previous closing';
-      if (Math.abs(opening - info.closing) <= 0.5) return auto ? 'Auto from last closing' : 'Matches last closing';
-      return 'Manually changed (last closing was ' + fmt(info.closing) + ')';
+      const what = info.fromStart ? 'starting meter reading' : 'last closing';
+      if (Math.abs(opening - info.closing) <= 0.5) return (auto ? 'Auto from ' : 'Matches ') + what;
+      return 'Manually changed (' + what + ' was ' + fmt(info.closing) + ')';
     }
 
     function niceShortDate(ymd) {
@@ -4472,8 +4602,10 @@
       const box = document.getElementById('openingAutoBox');
       const label = document.getElementById('openingLabel');
       if (!form || !input || !box) return;
-      const diesel = form.elements['fuelType'].value === 'Diesel' && usesBowserMeter(fuelSourceKind());
-      if (!diesel) {
+      const fuel = form.elements['fuelType'].value === 'Petrol' ? 'Petrol' : 'Diesel';
+      const fuelWord = fuel.toLowerCase();
+      const metered = usesBowserMeter(fuelSourceKind()) && (fuel === 'Diesel' || fuelSourceKind() === 'bowser');
+      if (!metered) {
         if (fuelOpening.auto && !fuelOpening.manual) input.value = '';
         const hadManual = fuelOpening.manual;
         resetFuelOpening();
@@ -4481,11 +4613,14 @@
         updateFuelLitres();
         return;
       }
-      const info = lastDieselClosing();
+      const info = lastMeterClosing(fuel);
+      const mname = meterName();
+      const cl = document.getElementById('closingLabel');
+      if (cl) cl.textContent = mname + ' closing reading';
       if (fuelOpening.manual) {
         input.readOnly = false;
         input.classList.remove('auto-filled');
-        label.textContent = 'Bowser opening reading (typed by hand)';
+        label.textContent = mname + ' opening reading (typed by hand)';
         box.className = 'meter-note warn';
         box.innerHTML = '<strong>Typed by hand.</strong> ' + (info && !info.suspect ? 'The last closing reading was ' + esc(String(info.closing)) + '. ' : '') +
           'If it is not the same, this record is marked for Chris to check.';
@@ -4498,22 +4633,25 @@
         input.classList.add('auto-filled');
         fuelOpening.auto = true;
         fuelOpening.last = info.closing;
-        label.textContent = 'Bowser opening reading (filled in for you)';
+        label.textContent = mname + ' opening reading (filled in for you)';
         const when = [niceShortDate(info.date), info.by].filter(Boolean).join(', ');
         box.className = 'meter-note auto';
-        box.innerHTML = 'Filled in from the last diesel closing reading (' + esc(String(info.closing)) + (when ? ', ' + esc(when) : '') + ', from ' + esc(info.source) + '). ' +
-          'Check it matches the bowser meter.<br><button type="button" class="secondary" onclick="unlockOpening()">The meter shows something different – I will type it</button>';
+        box.innerHTML = (info.fromStart
+          ? 'Filled in from the starting ' + fuelWord + ' meter reading (' + esc(String(info.closing)) + (when ? ', ' + esc(when) : '') + '). '
+          : 'Filled in from the last ' + fuelWord + ' closing reading (' + esc(String(info.closing)) + (when ? ', ' + esc(when) : '') + ', from ' + esc(info.source) + '). ') +
+          'Check it matches the ' + (fuel === 'Petrol' ? 'petrol pump' : 'bowser') + ' meter.<br><button type="button" class="secondary" onclick="unlockOpening()">The meter shows something different – I will type it</button>';
         box.style.display = 'block';
       } else {
         if (fuelOpening.auto) input.value = '';
         input.readOnly = false;
         input.classList.remove('auto-filled');
         fuelOpening.auto = false;
-        label.textContent = 'Bowser opening reading (type it)';
+        label.textContent = mname + ' opening reading (type it)';
         box.className = 'meter-note warn';
+        const meterWord = fuel === 'Petrol' ? 'petrol pump meter' : 'bowser meter';
         box.innerHTML = info && info.suspect
-          ? '<strong>The last diesel record does not add up</strong> (closing ' + esc(String(info.closing)) + '), so it was not filled in. Read the opening from the bowser meter and type it. It is marked for Chris to check.'
-          : '<strong>No earlier diesel closing reading found.</strong> Read the opening from the bowser meter and type it. It is marked for Chris to check.';
+          ? '<strong>The last ' + fuelWord + ' record does not add up</strong> (closing ' + esc(String(info.closing)) + '), so it was not filled in. Read the opening from the ' + meterWord + ' and type it. It is marked for Chris to check.'
+          : '<strong>No earlier ' + fuelWord + ' closing reading found.</strong> Read the opening from the ' + meterWord + ' and type it. It is marked for Chris to check.';
         box.style.display = 'block';
       }
       updateFuelLitres();
@@ -4529,7 +4667,7 @@
 
     function openingTyped() {
       // Typing into the opening box (only possible once it is unlocked) means it was entered by hand.
-      if (!document.getElementById('openingTotal').readOnly && document.querySelector('#fuel form').elements['fuelType'].value === 'Diesel') {
+      if (!document.getElementById('openingTotal').readOnly) {
         fuelOpening.manual = true;
         fuelOpening.auto = false;
         document.getElementById('openingTotal').classList.remove('auto-filled');
@@ -4556,17 +4694,44 @@
         }
         noteKeyReply(data);
         // An older script (before version 9) answers without 'diesel': keep what the phone has.
+        // Version 11 adds 'petrol', 'meterStart' (starting meter readings) and 'stock' (litres left per tank).
         if (data && data.status === 'ok' && data.diesel && typeof data.diesel === 'object') {
-          const d = data.diesel;
-          const keep = { closing: typeof d.closing === 'number' ? d.closing : null, suspect: !!d.suspect, date: String(d.date || ''), timestamp: String(d.timestamp || ''), by: String(d.by || '') };
-          if (keep.closing !== null) {
-            try { localStorage.setItem(LAST_METER_KEY, JSON.stringify({ url: url, diesel: keep, fetchedAt: Date.now() })); } catch (e) {}
-          }
+          const old = readLastMeterCache() || {};
+          const slim = function (d) {
+            if (!d || typeof d !== 'object' || typeof d.closing !== 'number') return null;
+            return { closing: d.closing, suspect: !!d.suspect, date: String(d.date || ''), timestamp: String(d.timestamp || ''), by: String(d.by || ''), fromStart: !!d.fromStart };
+          };
+          const next = { url: url, diesel: slim(data.diesel) || old.diesel || null, petrol: slim(data.petrol) || (data.petrol ? null : old.petrol || null), fetchedAt: Date.now() };
+          if (data.meterStart && typeof data.meterStart === 'object') next.meterStart = data.meterStart;
+          if (data.stock && typeof data.stock === 'object' && Array.isArray(data.stock.tanks)) next.stock = data.stock;
+          try { localStorage.setItem(LAST_METER_KEY, JSON.stringify(next)); } catch (e) {}
           applyDieselOpening();
+          renderTankLevels();
         }
       } finally {
         lastMeterRefreshing = false;
       }
+    }
+
+    // Litres left in each tank, from the Sheet's Fuel Stock tab (last answer kept for offline use). Hidden when unknown.
+    function renderTankLevels() {
+      const box = document.getElementById('fuelTankLevels');
+      if (!box) return;
+      const cached = readLastMeterCache();
+      const stock = cached && cached.stock;
+      if (!stock || !Array.isArray(stock.tanks) || !stock.tanks.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+      let low = false;
+      const parts = stock.tanks.map(function (t) {
+        const flagged = t.check && !/^OK/.test(String(t.check));
+        if (flagged && t.litres !== null && t.litres !== undefined) low = low || /^LOW|Below zero/.test(String(t.check));
+        const litres = typeof t.litres === 'number' ? Math.round(t.litres).toLocaleString('en-AU') + ' L' : 'not set';
+        return '<span' + (flagged ? ' style="font-weight:700"' : '') + '>' + esc(String(t.tank || '')) + ': ' + esc(litres) + (/^LOW/.test(String(t.check)) ? ' (LOW)' : '') + '</span>';
+      });
+      const when = stock.asOf ? new Date(stock.asOf) : null;
+      const whenText = when && !isNaN(when.getTime()) ? niceShortDate(when.toISOString().slice(0, 10)) + ' ' + when.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Brisbane' }) : '';
+      box.className = 'meter-note ' + (low ? 'warn' : 'auto');
+      box.innerHTML = '<strong>Tank levels</strong>' + (whenText ? ' (Google Sheet, ' + esc(whenText) + ')' : '') + ': ' + parts.join(' · ');
+      box.style.display = 'block';
     }
 
     // Digits only in the km and hours boxes (hours may have one decimal point). Also cleans pasted text.
@@ -4717,7 +4882,7 @@
         resetDestLines();
         resetFuelOpening();
         fuelVehicleChanged();
-        fuelTypeChanged();
+        fuelEntryChanged();
         let warnings = [];
         try { warnings = JSON.parse(form && form.dataset.serviceWarnings || '[]'); } catch (e) {}
         if (form) delete form.dataset.serviceWarnings;
