@@ -103,7 +103,7 @@
  * Version 11 (petrol meter + fuel tank stock, Dec 2026):
  *  - Petrol now has its own pump meter (separate from the diesel bowser). The petrol opening reading fills in from the
  *    last PETROL closing, with the same Opening Check flags as diesel. Each fuel's meter is checked on its own.
- *  - A starting meter reading per fuel can be set on the 'Fuel Stock' tab (petrol: 11 on 14 Dec 2026, the default until the
+ *  - A starting meter reading per fuel can be set on the 'Fuel Stock' tab (petrol: 11 at 14/12/2026 15:20, the default until the
  *    tab exists). Meter records dated before it are ignored for that fuel, and the first record after it is checked against it.
  *  - GET ?action=lastmeter now also returns 'petrol', 'meterStart' and 'stock' (litres left per tank). ?ping=1 reports
  *    petrolMeter:true and fuelStock:true.
@@ -119,12 +119,19 @@
  *    from the meters is written in 'Variance (L)' and 'Stock Check').
  *  - The Fuel Stock tab is recalculated after every fuel / delivery / dip record, when its yellow cells are edited, and from
  *    Kinagin > Update fuel stock.
+ * Version 12 (ICA-30 Hard Condition of Avocados):
+ *  - Three PIN-locked forms: Grower Declaration (tab 'Grower Declarations'), 'ICA-30 Harvest & Storage Register' and
+ *    'ICA-30 Picker Training Register'. Only Users-tab people with ICA-30 access can submit or read them back
+ *    ('ICA-30 Access' column: Y / N; blank = admins only). Kinagin menu: 'Set up ICA-30 tabs'.
+ *  - 'Register Check' (stored > 24 h after harvest, inspection missing, disposal missing) and 'Declaration Check'
+ *    (lines not matching a register lot) are orange when they do not start with "OK".
+ *  - GET ?action=ica30lots (sync key + name + PIN hash with access) lists harvest lots for the declaration.
  *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 11;
+var SCRIPT_VERSION = 12;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -720,6 +727,7 @@ function onOpen() {
       .addItem('Check diesel & petrol openings (all records)', 'backfillOpeningChecks')
       .addItem('Set up fuel stock', 'setupFuelStockMenu')
       .addItem('Update fuel stock', 'recalcFuelStockMenu')
+      .addItem('Set up ICA-30 tabs', 'setupIca30Tabs')
       .addToUi();
   } catch (err) {}
   try {
@@ -1519,7 +1527,7 @@ function lastMeterFor(ss, fuel) {
   var rows = sheet ? rowsFromMeterStart(readMeterRows(sheet, 400, fuel).rows, start) : [];
   if (!rows.length) {
     if (start.reading !== null && start.reading !== undefined) {
-      return { closing: start.reading, opening: null, date: start.date, timestamp: '', equipment: '', by: '', suspect: false, fromStart: true };
+      return { closing: start.reading, opening: null, date: start.date, time: start.time || '', timestamp: '', equipment: '', by: '', suspect: false, fromStart: true };
     }
     return { closing: null };
   }
@@ -1557,6 +1565,8 @@ function sheetOpeningCheck(sheet, headers, data) {
   var start = meterStart(SpreadsheetApp.getActiveSpreadsheet(), fuel);
   var recYmd = svcYmd(data.date);
   if (start.reading !== null && start.date && recYmd && recYmd < start.date) return ''; // before the meter's starting reading (petrol: before the meter was installed)
+  var recTime = timeOfStamp(data.timestamp);
+  if (start.reading !== null && start.ms !== null && start.ms !== undefined && recTime !== null && recTime < start.ms) return ''; // same day, before the starting time
   var rows = rowsFromMeterStart(readMeterRows(sheet, 400, fuel).rows, start);
   var when = timeOfStamp(data.timestamp);
   var prior = rows.filter(function (r) { return when === null || r.time === null || r.time < when; });
@@ -1676,11 +1686,11 @@ var FUEL_STOCK_HEADERS = ['Tank', 'Fuel', 'Start Date', 'Starting Litres', 'Tank
 var FUEL_STOCK_TYPED = ['Start Date', 'Starting Litres', 'Tank Capacity (L)', 'Low Level Warning (L)', 'Starting Meter Reading'];
 var FUEL_STOCK_CALC = ['Litres Left', 'Level Check', 'Delivered Since Start (L)', 'Used Since Start (L)', 'Used Last 7 Days (L)', 'Used This Month (L)',
   'Last Delivery', 'Last Dip / Stock-take', 'Updated'];
-// Owner, 14 Dec 2026: diesel 8000 L and petrol 350 L in the tanks; the new petrol meter reads 11.
+// Owner, 14 Dec 2026 about 3:20 pm: diesel 8000 L and petrol 350 L in the tanks, the new petrol meter reads 11, the diesel trailer is empty (0 L).
 var FUEL_STOCK_SEED = [
-  [TANK_DIESEL, 'Diesel', '2026-12-14', 8000, '', 1000, ''],
-  [TANK_PETROL, 'Petrol', '2026-12-14', 350, '', 50, 11],
-  [TANK_TRAILER, 'Diesel', '2026-12-14', '', 2000, '', '']
+  [TANK_DIESEL, 'Diesel', '2026-12-14 15:20', 8000, '', 1000, ''],
+  [TANK_PETROL, 'Petrol', '2026-12-14 15:20', 350, '', 50, 11],
+  [TANK_TRAILER, 'Diesel', '2026-12-14 15:20', 0, 2000, '', ''] // owner: trailer empty (0 L) at 14/12/2026 15:20
 ];
 var FUEL_STOCK_NOTES = {
   'Start Date': 'TYPE HERE. The date the Starting Litres were measured. Records dated on or after this date count. To start part-way through a day, add the time (e.g. 14/12/2026 15:00): then only records saved after that time count.',
@@ -1694,7 +1704,10 @@ var FUEL_STOCK_NOTES = {
 var FUEL_MOVES_HEADERS = ['Timestamp', 'Date', 'Entry Type', 'Fuel Type', 'Tank', 'Litres', 'Supplier', 'Docket / Invoice', 'How Measured', 'Done By', 'Notes',
   'Book Balance Before (L)', 'Variance (L)', 'Balance After (L)', 'Stock Check'];
 // Before the Fuel Stock tab exists (or when its cells are blank). Keep in step with PETROL_METER_START in index.html.
-var DEFAULT_METER_START = { diesel: { date: '', reading: null }, petrol: { date: '2026-12-14', reading: 11 } };
+// Owner: the starting figures were read at about 3:20 pm on 14 Dec 2026 (after earlier fill-ups that day), so only records
+// saved after 14/12/2026 15:20 (Brisbane) count.
+var DEFAULT_METER_START = { diesel: { date: '', time: '', reading: null }, petrol: { date: '2026-12-14', time: '15:20', reading: 11 } };
+function meterStartMs(date, time) { return date && time ? Date.parse(date + 'T' + time + ':00+10:00') : null; }
 
 function fuelKey(v) { return /petrol/i.test(String(v || '')) ? 'petrol' : 'diesel'; }
 function tankRole(tank, fuel) {
@@ -1762,14 +1775,20 @@ function meterStart(ss, fuel) {
   try { info = readStockTanks(ss || SpreadsheetApp.getActiveSpreadsheet()); } catch (e) { info = null; }
   if (info) {
     var t = info.tanks.filter(function (x) { return x.role === key; })[0];
-    if (t) return { date: t.startMeter === null ? '' : t.start.ymd, reading: t.startMeter };
+    if (t) {
+      var ms = t.startMeter === null ? null : t.start.ms;
+      return { date: t.startMeter === null ? '' : t.start.ymd, time: ms === null ? '' : new Date(ms + 36e6).toISOString().slice(11, 16), ms: ms, reading: t.startMeter };
+    }
   }
-  return { date: DEFAULT_METER_START[key].date, reading: DEFAULT_METER_START[key].reading };
+  var d = DEFAULT_METER_START[key];
+  return { date: d.date, time: d.time, ms: meterStartMs(d.date, d.time), reading: d.reading };
 }
 /** Meter rows from the starting reading's date on (only when a starting reading is set). */
 function rowsFromMeterStart(rows, start) {
   if (start.reading === null || start.reading === undefined || !start.date) return rows;
   return rows.filter(function (r) {
+    // A start with a time of day (e.g. 14/12/2026 15:20): only records saved at or after that time.
+    if (start.ms !== null && start.ms !== undefined && r.time !== null && r.time !== undefined) return r.time >= start.ms;
     var ymd = r.date || (r.time !== null ? svcYmd(new Date(r.time)) : '');
     return !ymd || ymd >= start.date;
   });
@@ -2140,7 +2159,7 @@ function doPost(e) {
     }
 
     if (LOCKED_TYPES.indexOf(type) !== -1) {
-      var denied = checkAuth(ss, data.authName, authHash);
+      var denied = checkAuth(ss, data.authName, authHash, type);
       if (denied) return jsonOut({ status: 'error', code: 'auth', message: denied, id: data.id, version: SCRIPT_VERSION });
     } else {
       delete data.authName;
@@ -2184,12 +2203,17 @@ function doPost(e) {
     if (type === 'fuel' && !data.openingCheck) {
       try { data.openingCheck = sheetOpeningCheck(sheet, headers, data); } catch (chkErr) { data.openingCheck = ''; }
     }
-    var valuesByHeader = buildValueMap(data, type);
-    var row = headers.map(function (h) {
-      return cellSafe(valuesByHeader[h] !== undefined ? valuesByHeader[h] : '');
+    ica30Prepare(ss, type, data);
+    // Version 11: a picker training session writes one row per attendee; everything else one row.
+    ica30RowsFor(type, data).forEach(function (rowData) {
+      var valuesByHeader = buildValueMap(rowData, type);
+      var row = headers.map(function (h) {
+        return cellSafe(valuesByHeader[h] !== undefined ? valuesByHeader[h] : '');
+      });
+      sheet.appendRow(row);
     });
-    sheet.appendRow(row);
     if (type === 'fuel' && newCheckColumn) { try { highlightOpeningCheck(sheet); } catch (hlErr) {} }
+    if (isIca30Type(type) && sheet.getLastRow() === 2) { try { ica30Highlight(sheet, type); } catch (icaErr) {} }
 
     // Full JSON backup (also used to spot duplicates)
     var fullSheet = ss.getSheetByName('FullRecords');
@@ -2315,7 +2339,10 @@ function hashPin(salt, name, pin) {
 function readUsers(ss) {
   var sheet = ensureUsersSheet(ss);
   if (sheet.getLastRow() < 2) return [];
-  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+  var width = Math.max(sheet.getLastColumn(), 4);
+  var heads = sheet.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(h).trim(); });
+  var icaCol = heads.indexOf(ICA30_ACCESS_HEADING);
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues();
   var users = [];
   values.forEach(function (r) {
     var name = String(r[0] === null || r[0] === undefined ? '' : r[0]).trim();
@@ -2325,7 +2352,7 @@ function readUsers(ss) {
     var role = String(r[2] || '').trim().toLowerCase() === 'admin' ? 'admin' : 'worker';
     var activeText = String(r[3] === null || r[3] === undefined ? '' : r[3]).trim().toLowerCase();
     if (['no', 'n', 'false', '0', 'inactive'].indexOf(activeText) !== -1) return; // blank counts as active
-    users.push({ name: name, pin: pin, role: role });
+    users.push({ name: name, pin: pin, role: role, ica: ica30AccessFrom(icaCol === -1 ? '' : r[icaCol], role) });
   });
   return users;
 }
@@ -2334,12 +2361,12 @@ function readUsers(ss) {
 function usersForPhone(ss) {
   var salt = getPinSalt();
   return readUsers(ss).map(function (u) {
-    return { name: u.name, role: u.role, hash: hashPin(salt, u.name, u.pin) };
+    return { name: u.name, role: u.role, ica: u.ica, hash: hashPin(salt, u.name, u.pin) };
   });
 }
 
 /** Returns '' when authName + authHash belong to an active admin, otherwise the reason for refusing. */
-function checkAuth(ss, authName, authHash) {
+function checkAuth(ss, authName, authHash, type) {
   var name = String(authName || '').trim();
   if (!name || !authHash) {
     return 'This form needs a PIN. The record has no name + PIN authorisation. Open the form, enter an admin PIN and save it again.';
@@ -2351,6 +2378,10 @@ function checkAuth(ss, authName, authHash) {
   if (!sameName.length) return 'Not authorised: "' + name + '" is not an active user in the Users tab.';
   var matched = sameName.filter(function (u) { return hashPin(salt, u.name, u.pin) === String(authHash); });
   if (!matched.length) return 'Not authorised: the PIN for "' + name + '" does not match the Users tab (was it changed?).';
+  if (isIca30Type(type)) {
+    if (!matched.some(function (u) { return u.ica; })) return 'Not authorised: "' + name + '" does not have ICA-30 access (Users tab, column "' + ICA30_ACCESS_HEADING + '").';
+    return '';
+  }
   if (!matched.some(function (u) { return u.role === 'admin'; })) return 'Not authorised: "' + name + '" is a worker. Only admins can use this form.';
   return '';
 }
@@ -2625,7 +2656,10 @@ function doGet(e) {
 
     var expected = PropertiesService.getScriptProperties().getProperty('KINAGIN_TOKEN');
     var result;
-    if (params.action === 'users') {
+    var icaRead = (params.action === 'ica30lots' || isIca30Type(type)) ? ica30Get(params) : null;
+    if (icaRead) {
+      result = icaRead;
+    } else if (params.action === 'users') {
       var badUsersKey = keyProblem(params.token);
       if (badUsersKey) {
         result = badUsersKey;
@@ -2693,6 +2727,7 @@ function doGet(e) {
       }
     }
 
+    if (params.ping && result && result.status === 'ok' && result.dedupe) { result.ica30 = true; result.visitorSignature = true; }
     var text = JSON.stringify(result);
     if (callback && /^[A-Za-z0-9_]+$/.test(callback)) {
       return ContentService.createTextOutput(callback + '(' + text + ')').setMimeType(ContentService.MimeType.JAVASCRIPT);
@@ -2701,4 +2736,263 @@ function doGet(e) {
   } catch (err) {
     return jsonOut({ status: 'error', message: err.toString() });
   }
+}
+
+
+// ---- Version 11: ICA-30 (Hard Condition of Avocados) – grower declaration and registers ----
+// Three PIN-locked forms. Only people with ICA-30 access in the Users tab can submit them or read them back:
+//   'ICA-30 Access' column (added at the end of the Users tab): Y = access, N = no access,
+//   blank = admins have access, workers do not.
+// Each form saves to its own tab, laid out as an audit-ready register. The check columns
+// ('Register Check', 'Declaration Check') are orange when they do not start with "OK".
+var ICA30_TYPES = ['growerdec', 'ica30harvest', 'ica30training'];
+var ICA30_ACCESS_HEADING = 'ICA-30 Access';
+var ICA30_SHEETS = {
+  growerdec: 'Grower Declarations',
+  ica30harvest: 'ICA-30 Harvest & Storage Register',
+  ica30training: 'ICA-30 Picker Training Register'
+};
+var ICA30_CHECK = { growerdec: 'Declaration Check', ica30harvest: 'Register Check' };
+var ICA30_FIELDS = {
+  // Grower Declaration (ICA-30 grower declaration, FM064 Rev 0) – one row per declaration / delivery docket
+  growerdec: [['Docket Number', 'docketNo'], ['Authorised Signatory (Full Printed Name)', 'signatoryName'],
+    ['Authorised Signatory Of (Grower Business)', 'growerBusiness'], ['Grower IP No', 'growerIp'],
+    ['Delivered To (Business Name)', 'packerName'], ['Packer IP No', 'packerIp'], ['Delivered On (Date)', 'deliveryDate'],
+    ['Harvested by a business holding current ICA-30 Part A accreditation', 'stmtAccredited'],
+    ['Inspected at harvest, verified hard and stored in secure conditions within 24 hours', 'stmtInspected'],
+    ['Date of Harvest', 'harvestDates'], ['Cultivar', 'cultivars'], ['Block Reference Code or Number', 'blockRefs'],
+    ['Harvest Container Identification Number/s', 'containerIds'], ['Number and Type of Harvest Containers', 'containerCounts'],
+    ['Description of Storage Conditions', 'storageConditions'], ['Harvest Register Lots', 'lotRefs'], ['Identity Lines', 'linesText'],
+    ['Additional Comments (non-conformance at grading and packing)', 'comments'],
+    ['Authorised to Sign – Information True and Correct', 'stmtAuthorised'], ['Signature', 'signature'], ['Signature Date', 'signDate'],
+    ['Declaration Check', 'declCheck']],
+  // Harvest and Storage Register – one row per harvest lot
+  ica30harvest: [['Business Name', 'businessName'], ['Business IP No', 'businessIp'], ['Lot Reference', 'lotRef'],
+    ['Source Block Reference', 'blockRef'], ['Cultivar', 'cultivar'], ['Harvest Date', 'harvestDate'], ['Harvest Finish Time', 'harvestTime'],
+    ['Harvest Container ID Numbers', 'containerIds'], ['Number of Containers', 'containerCount'], ['Container Type', 'containerType'],
+    ['Harvest Supervisor', 'supervisor'], ['Harvest Inspection Done', 'inspectionDone'], ['Inspected By', 'inspectedBy'],
+    ['Inspection Result', 'inspectionResult'], ['Non-conforming Fruit Disposal', 'disposal'],
+    ['Date Into Secure Storage', 'storageDate'], ['Time Into Secure Storage', 'storageTime'], ['Hours Harvest to Storage', 'hoursToStorage'],
+    ['Storage Location / Description', 'storageDescription'], ['Register Check', 'registerCheck']],
+  // Picker Training Register – one row per employee per training
+  ica30training: [['Session ID', 'sessionId'], ['Business Name', 'businessName'], ['Business IP No', 'businessIp'],
+    ['Training Date', 'trainingDate'], ['Training Type', 'trainingType'], ['Training Details', 'trainingDetails'],
+    ['Certification Controller (Trainer)', 'controllerName'], ['Certification Controller Signature', 'controllerSignature'],
+    ['Attendee No', 'attendeeNo'], ['Attendees In Session', 'attendeeCount'], ['Employee Name', 'employeeName'], ['Employee Signature', 'employeeSignature']]
+};
+// Plug the forms into the shared tables (kept here so this feature stays in one place).
+// Visitor Sign-in (version 11): phone, where the visitor has come from (biosecurity) and a signature are compulsory.
+V5_FIELDS.visitor = (V5_FIELDS.visitor || []).concat([['Phone', 'phone'], ['Where Have You Come From (Town / Last Property Visited)', 'cameFrom'],
+  ['Where Are You Going On The Farm', 'goingTo'],
+  ['Visitor Signature', 'visitorSignature']]);
+ICA30_TYPES.forEach(function (t) {
+  SHEET_NAMES[t] = ICA30_SHEETS[t];
+  if (LOCKED_TYPES.indexOf(t) === -1) LOCKED_TYPES.push(t);
+  if (V5_NEW_TYPES.indexOf(t) === -1) V5_NEW_TYPES.push(t);
+  V5_FIELDS[t] = ICA30_FIELDS[t];
+});
+
+function isIca30Type(type) { return ICA30_TYPES.indexOf(String(type)) !== -1; }
+
+/** ICA-30 access from the Users tab cell + role. */
+function ica30AccessFrom(cell, role) {
+  var t = String(cell === null || cell === undefined ? '' : cell).trim().toLowerCase();
+  if (/^(y|yes|true|1|x)$/.test(t)) return true;
+  if (/^(n|no|false|0)$/.test(t)) return false;
+  return role === 'admin';
+}
+
+/** Adds the 'ICA-30 Access' heading at the end of the Users tab when it is missing. */
+function ensureIca30AccessColumn(ss) {
+  var sheet = ensureUsersSheet(ss);
+  var w = Math.max(sheet.getLastColumn(), USERS_HEADERS.length);
+  var headers = sheet.getRange(1, 1, 1, w).getValues()[0].map(function (h) { return String(h).trim(); });
+  if (headers.indexOf(ICA30_ACCESS_HEADING) !== -1) return headers.indexOf(ICA30_ACCESS_HEADING) + 1;
+  var col = headers.length + 1;
+  for (var i = headers.length - 1; i >= 0 && !headers[i]; i--) col = i + 1;
+  sheet.getRange(1, col, 1, 1).setValues([[ICA30_ACCESS_HEADING]]);
+  try { sheet.getRange(1, col, 1, 1).setFontWeight('bold'); } catch (e) {}
+  return col;
+}
+
+function ica30Num(v) { var n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; }
+
+/** Hours between harvest (date + finish time) and going into secure storage; null when something is missing. */
+function ica30Hours(hDate, hTime, sDate, sTime) {
+  var p = function (d, t) {
+    var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    var tm = String(t || '').match(/^(\d{1,2}):(\d{2})/);
+    if (!m || !tm) return null;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +tm[1], +tm[2]);
+  };
+  var a = p(hDate, hTime), b = p(sDate, sTime);
+  if (a === null || b === null) return null;
+  return Math.round((b - a) / 36e5 * 10) / 10;
+}
+
+/** 'OK – …' or the problems found, for the Harvest and Storage Register. */
+function ica30RegisterCheck(d) {
+  var issues = [];
+  var hours = ica30Hours(d.harvestDate, d.harvestTime, d.storageDate, d.storageTime);
+  if (hours === null) issues.push('Harvest or storage date/time missing – 24 h rule not checked');
+  else if (hours < 0) issues.push('Storage time is before the harvest time (' + hours + ' h)');
+  else if (hours > 24) issues.push('OVER 24 h: ' + hours + ' h from harvest to secure storage');
+  if (!/^yes/i.test(String(d.inspectionDone || ''))) issues.push('Harvest inspection not recorded as done');
+  if (/non-conforming/i.test(String(d.inspectionResult || '')) && !String(d.disposal || '').trim()) issues.push('Non-conforming fruit – disposal not recorded');
+  if (!issues.length) return 'OK – into secure storage ' + hours + ' h after harvest';
+  return issues.join('; ');
+}
+
+/** Harvest register rows keyed by Lot Reference (lower case). */
+function ica30LotsByRef(ss) {
+  var sheet = ss.getSheetByName(ICA30_SHEETS.ica30harvest);
+  var out = {};
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  var values = sheet.getDataRange().getValues();
+  var h = values[0].map(function (x) { return String(x); });
+  values.slice(1).forEach(function (r) {
+    var o = {};
+    h.forEach(function (name, i) { o[name] = r[i]; });
+    var ref = String(o['Lot Reference'] || '').trim().toLowerCase();
+    if (ref) out[ref] = o;
+  });
+  return out;
+}
+
+function ica30Lines(data) {
+  var lines = data.lines;
+  if (typeof lines === 'string') { try { lines = JSON.parse(lines); } catch (e) { lines = []; } }
+  if (!Array.isArray(lines)) lines = [];
+  return lines.filter(function (l) { return l && (l.harvestDate || l.cultivar || l.blockRef || l.containerIds || l.containerCount); });
+}
+
+/** Works out the check columns and flattens the declaration's identity lines (called before the row is written). */
+function ica30Prepare(ss, type, data) {
+  if (type === 'ica30harvest') {
+    var hrs = ica30Hours(data.harvestDate, data.harvestTime, data.storageDate, data.storageTime);
+    data.hoursToStorage = hrs === null ? '' : hrs;
+    data.registerCheck = ica30RegisterCheck(data);
+    if (!data.date) data.date = data.harvestDate;
+  }
+  if (type === 'ica30training' && !data.date) data.date = data.trainingDate;
+  if (type === 'growerdec') {
+    var lines = ica30Lines(data);
+    var col = function (k) { return lines.map(function (l) { return String(l[k] === undefined ? '' : l[k]); }).join('; '); };
+    data.harvestDates = col('harvestDate'); data.cultivars = col('cultivar'); data.blockRefs = col('blockRef');
+    data.containerIds = col('containerIds'); data.containerCounts = col('containerCount');
+    data.storageConditions = col('storage'); data.lotRefs = col('lotRef');
+    data.linesText = lines.map(function (l) {
+      return [l.harvestDate, l.cultivar, 'Block ' + (l.blockRef || ''), 'Containers ' + (l.containerIds || ''), l.containerCount, l.storage]
+        .concat(l.lotRef ? ['Lot ' + l.lotRef] : []).join(' | ');
+    }).join('\n');
+    delete data.lines;
+    var issues = [];
+    if (!lines.length) issues.push('No avocados listed');
+    var lots = null;
+    lines.forEach(function (l, i) {
+      var n = 'Line ' + (i + 1);
+      if (l.harvestDate && data.deliveryDate && String(l.harvestDate) > String(data.deliveryDate)) issues.push(n + ': harvest date after delivery date');
+      if (!l.lotRef) { issues.push(n + ': not linked to a Harvest Register lot'); return; }
+      if (!lots) lots = ica30LotsByRef(ss);
+      var lot = lots[String(l.lotRef).trim().toLowerCase()];
+      if (!lot) issues.push(n + ': lot ' + l.lotRef + ' not found in the Harvest & Storage Register');
+      else if (String(lot['Register Check'] || '').indexOf('OK') !== 0) issues.push(n + ': lot ' + l.lotRef + ' flagged – ' + lot['Register Check']);
+    });
+    if (String(data.stmtAccredited) !== 'Yes' || String(data.stmtInspected) !== 'Yes' || String(data.stmtAuthorised) !== 'Yes') issues.push('Declaration statements not all ticked');
+    data.declCheck = issues.length ? issues.join('; ') : 'OK – every line matches a Harvest Register lot';
+    if (!data.date) data.date = data.deliveryDate;
+  }
+  if (type === 'visitor' && data.phone !== undefined) data.phone = String(data.phone).replace(/[^0-9+ ]/g, '').trim();
+  ['controllerSignature', 'visitorSignature'].forEach(function (k) {
+    if (data[k]) data[k] = storeImage(data[k], k + '-' + (data.id || Date.now()) + '.jpg');
+  });
+  if (type === 'ica30training') {
+    var people = data.attendees;
+    if (typeof people === 'string') { try { people = JSON.parse(people); } catch (e) { people = []; } }
+    if (!Array.isArray(people)) people = [];
+    people = people.filter(function (p) { return p && String(p.name || '').trim(); });
+    people.forEach(function (p, i) {
+      if (p.signature) p.signature = storeImage(p.signature, 'attendee-signature-' + (data.id || Date.now()) + '-' + (i + 1) + '.jpg');
+    });
+    data.attendees = people;
+    data.attendeeCount = people.length;
+    if (!data.sessionId) data.sessionId = 'TS-' + (data.id || Date.now());
+  }
+}
+
+/** Rows to write for one record: a training session gives one row per attendee (same Session ID). */
+function ica30RowsFor(type, data) {
+  if (type !== 'ica30training' || !Array.isArray(data.attendees) || !data.attendees.length) return [data];
+  var people = data.attendees;
+  return people.map(function (p, i) {
+    var row = {};
+    Object.keys(data).forEach(function (k) { row[k] = data[k]; });
+    row.attendeeNo = i + 1;
+    row.employeeName = String(p.name).trim();
+    row.employeeSignature = p.signature || '';
+    row.recordId = (data.recordId || ('KF-ICA30TRAINING-' + data.id)) + '-' + (i + 1);
+    return row;
+  });
+}
+
+/** Orange highlight on the check column of an ICA-30 tab (re-applied safely). */
+function ica30Highlight(sheet, type) {
+  var heading = ICA30_CHECK[type];
+  if (!heading) return false;
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  var c = headers.indexOf(heading) + 1;
+  if (!c) return false;
+  var letter = '';
+  for (var n = c; n > 0; n = Math.floor((n - 1) / 26)) letter = String.fromCharCode(65 + ((n - 1) % 26)) + letter;
+  var kept = (sheet.getConditionalFormatRules() || []).filter(function (r) {
+    try { return r.getBooleanCondition().getCriteriaValues().join('').indexOf('kinaginica30check') === -1; } catch (e) { return true; }
+  });
+  kept.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=AND(N("kinaginica30check")=0,LEN($' + letter + '2)>0,LEFT($' + letter + '2,2)<>"OK")')
+    .setBackground('#fcd5a5').setFontColor('#7a3b00').setBold(true)
+    .setRanges([sheet.getRange(2, c, Math.max(sheet.getMaxRows() - 1, 1), 1)])
+    .build());
+  sheet.setConditionalFormatRules(kept);
+  return true;
+}
+
+/** Kinagin menu: creates the three ICA-30 tabs (headings + highlight) and the Users 'ICA-30 Access' column. */
+function setupIca30Tabs(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  ensureIca30AccessColumn(ss);
+  ICA30_TYPES.forEach(function (t) {
+    var sheet = ss.getSheetByName(ICA30_SHEETS[t]) || ss.insertSheet(ICA30_SHEETS[t]);
+    var wanted = getHeadersForType(t);
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(wanted);
+      sheet.getRange(1, 1, 1, wanted.length).setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    }
+    try { ica30Highlight(sheet, t); } catch (e) {}
+  });
+  try { showMessage('ICA-30 tabs are ready. Give people access with Y in the "' + ICA30_ACCESS_HEADING + '" column of the Users tab.'); } catch (e2) {}
+  return true;
+}
+
+/** Reads of ICA-30 data need the sync key AND a name + PIN hash with ICA-30 access. */
+function ica30Get(params) {
+  var bad = keyProblem(params.token);
+  if (bad) return bad;
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var denied = checkAuth(ss, params.authName, params.authHash, 'growerdec');
+  if (denied) return { status: 'error', code: 'auth', message: denied, version: SCRIPT_VERSION };
+  if (params.action === 'ica30lots') {
+    var lots = ica30LotsByRef(ss);
+    var tz = Session.getScriptTimeZone();
+    var list = Object.keys(lots).map(function (k) {
+      var o = lots[k];
+      var f = function (h) { return formatCell(o[h], h, tz); };
+      return { lotRef: f('Lot Reference'), blockRef: f('Source Block Reference'), cultivar: f('Cultivar'), harvestDate: f('Harvest Date'),
+        containerIds: f('Harvest Container ID Numbers'), containerCount: f('Number of Containers'), containerType: f('Container Type'),
+        storage: f('Storage Location / Description'), registerCheck: f('Register Check') };
+    });
+    list.sort(function (a, b) { return String(b.harvestDate).localeCompare(String(a.harvestDate)); });
+    return { status: 'ok', version: SCRIPT_VERSION, lots: list.slice(0, 200) };
+  }
+  return null; // ?type= reads carry on as normal once access is confirmed
 }

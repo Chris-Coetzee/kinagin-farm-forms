@@ -94,11 +94,11 @@ fuel.rows = [H,
 
 // ---- before the Fuel Stock tab exists ----
 let lm = t.get({ action: 'lastmeter', token: TOK });
-check('v11 lastmeter: petrol starts at the default meter reading 11 (old 1 Dec petrol row ignored)', lm.version === 11 && lm.petrol.closing === 11 && lm.petrol.fromStart === true && lm.petrol.date === '2026-12-14', lm.petrol);
+check('v11 lastmeter: petrol starts at the default meter reading 11 (old 1 Dec petrol row ignored)', lm.version === 12 && lm.petrol.closing === 11 && lm.petrol.fromStart === true && lm.petrol.date === '2026-12-14', lm.petrol);
 check('  diesel unchanged (93738), stock null before setup', lm.diesel.closing === 93738 && !lm.diesel.fromStart && lm.stock === null, lm);
 check('  meterStart sent to the phone', lm.meterStart.petrol.reading === 11 && lm.meterStart.petrol.date === '2026-12-14' && lm.meterStart.diesel.reading === null, lm.meterStart);
 const ping = t.get({ ping: '1' });
-check('ping: version 11, petrolMeter + fuelStock', ping.version === 11 && ping.petrolMeter === true && ping.fuelStock === true && ping.lastMeter === true, ping);
+check('ping: version 12, petrolMeter + fuelStock', ping.version === 12 && ping.petrolMeter === true && ping.fuelStock === true && ping.lastMeter === true, ping);
 
 // ---- set up ----
 const res = S.setupFuelStock(t.ss);
@@ -107,11 +107,11 @@ const fh = fs_.rows[0];
 const fc = (n) => fh.indexOf(n);
 const tankRow = (name) => fs_.rows.find((r) => r && r[0] === name);
 check('Fuel Stock tab created with headings', res.created && fc('Tank') === 0 && fc('Litres Left') > fc('Starting Meter Reading') && fc('Level Check') !== -1, fh);
-check('three tank rows seeded: diesel 8000, petrol 350 (meter 11), trailer (capacity 2000, no starting litres)',
+check('three tank rows seeded at 14/12/2026 15:20: diesel 8000, petrol 350 (meter 11), trailer 0 L (capacity 2000)',
   tankRow('Diesel tank')[fc('Starting Litres')] === 8000 && tankRow('Petrol tank')[fc('Starting Litres')] === 350 && tankRow('Petrol tank')[fc('Starting Meter Reading')] === 11 &&
-  tankRow('Diesel trailer (OM30)')[fc('Tank Capacity (L)')] === 2000 && tankRow('Diesel trailer (OM30)')[fc('Starting Litres')] === '', fs_.rows.slice(0, 4));
+  tankRow('Diesel trailer (OM30)')[fc('Tank Capacity (L)')] === 2000 && tankRow('Diesel trailer (OM30)')[fc('Starting Litres')] === 0 && fs_.rows.slice(1, 4).every((x) => x[fc('Start Date')] === '2026-12-14 15:20'), fs_.rows.slice(0, 4));
 check('litres left right after setup: diesel 8000, petrol 350', tankRow('Diesel tank')[fc('Litres Left')] === 8000 && tankRow('Petrol tank')[fc('Litres Left')] === 350, fs_.rows.slice(1, 4));
-check('trailer flagged: starting litres not entered', /^Starting litres not entered/.test(tankRow('Diesel trailer (OM30)')[fc('Level Check')]), tankRow('Diesel trailer (OM30)'));
+check('trailer starts at 0 L (owner): Litres Left 0, OK', tankRow('Diesel trailer (OM30)')[fc('Litres Left')] === 0 && tankRow('Diesel trailer (OM30)')[fc('Level Check')] === 'OK', tankRow('Diesel trailer (OM30)'));
 check('Fuel Deliveries & Dips tab created', !!t.sheets['Fuel Deliveries & Dips'] && t.sheets['Fuel Deliveries & Dips'].rows[0].indexOf('Variance (L)') !== -1);
 check('orange rules for Level Check and Last Dip', fs_.rules.filter((x) => x._r.formula.indexOf('kinaginfuelstock') !== -1).length === 2, fs_.rules.map((x) => x._r.formula));
 check('setting up again adds no rows and keeps typed values', (() => { tankRow('Diesel tank')[fc('Low Level Warning (L)')] = 1500; const r2 = S.setupFuelStock(t.ss); return r2.added === 0 && !r2.created && tankRow('Diesel tank')[fc('Low Level Warning (L)')] === 1500; })());
@@ -122,7 +122,11 @@ const base = { type: 'fuel', token: TOK, equipment: 'Mower', operator: 'Ken', fi
 const P = (o) => t.post(Object.assign({}, base, o));
 const last = () => fuel.rows[fuel.rows.length - 1];
 const fcol = (n) => fuel.rows[0].indexOf(n);
-P({ id: 1, fuelType: 'Petrol', date: '2026-12-14', openingTotal: '11', closingTotal: '31', litres: '20', timestamp: '2026-12-14T05:00:00.000Z' });
+// Owner: the starting figures were read at 3:20 pm on 14 Dec 2026, after earlier fill-ups that day.
+P({ id: 90, fuelType: 'Petrol', date: '2026-12-14', openingTotal: '2', closingTotal: '7', litres: '5', timestamp: '2026-12-14T05:00:00.000Z' });
+check('petrol at 3:00 pm 14 Dec (before the 15:20 start): no opening check, not the last closing', last()[fcol('Opening Check')] === '' && t.get({ action: 'lastmeter', token: TOK }).petrol.closing === 11, last()[fcol('Opening Check')]);
+check('default meter start is 14/12/2026 15:20', JSON.stringify(t.get({ action: 'lastmeter', token: TOK }).meterStart.petrol) === JSON.stringify({ date: '2026-12-14', time: '15:20', ms: Date.parse('2026-12-14T15:20:00+10:00'), reading: 11 }), t.get({ action: 'lastmeter', token: TOK }).meterStart.petrol);
+P({ id: 1, fuelType: 'Petrol', date: '2026-12-14', openingTotal: '11', closingTotal: '31', litres: '20', timestamp: '2026-12-14T05:30:00.000Z' });
 check('first petrol record, opening 11, old phone app -> "Checked by Sheet: Matches starting meter reading"', last()[fcol('Opening Check')] === 'Checked by Sheet: Matches starting meter reading', last()[fcol('Opening Check')]);
 lm = t.get({ action: 'lastmeter', token: TOK });
 check('petrol last closing now 31 (not the starting reading); diesel still 93738', lm.petrol.closing === 31 && !lm.petrol.fromStart && lm.diesel.closing === 93738, [lm.petrol, lm.diesel]);
@@ -145,8 +149,8 @@ T({ id: 13, equipment: 'Grader', fillSource: 'Farm bowser', openingTotal: '94138
 const st = S.computeFuelStock(t.ss, '2026-12-15');
 const tk = (role) => st.tanks.find((x) => x.role === role);
 check('diesel tank = 8000 - 100 (bowser) - 300 (trailer fill, once) = 7600; trailer-out, jerry can and "test" rows not counted', tk('diesel').balance === 7600 && tk('diesel').used === 400, tk('diesel'));
-check('petrol tank = 350 - 20 - 4 - 10 = 316 (13 Dec record is before the start date)', tk('petrol').balance === 316 && tk('petrol').used === 34, tk('petrol'));
-check('trailer: +300 in, -280 to the listed machines, -40 trailer-out = -20, still "starting litres not entered"', tk('trailer').balance === -20 && !tk('trailer').haveStart && /^Starting litres/.test(tk('trailer').check), tk('trailer'));
+check('petrol tank = 350 - 20 - 4 - 10 = 316 (13 Dec and 14 Dec 3:00 pm records are before the 15:20 start)', tk('petrol').balance === 316 && tk('petrol').used === 34, tk('petrol'));
+check('trailer: 0 + 300 in, -280 to the listed machines, -40 trailer-out = -20, flagged below zero', tk('trailer').balance === -20 && tk('trailer').haveStart && /^Below zero/.test(tk('trailer').check), tk('trailer'));
 check('Fuel Stock tab recalculated after each record (diesel 7600)', tankRow('Diesel tank')[fc('Litres Left')] === 7600 && tankRow('Petrol tank')[fc('Litres Left')] === 316, [tankRow('Diesel tank'), tankRow('Petrol tank')]);
 
 // ---- deliveries and dips ----
@@ -163,7 +167,7 @@ r = M({ id: 21, entryType: 'Stock-take', fuelType: 'Diesel', tank: 'Diesel tank'
 check('dip 9550 vs book 9600: variance -50, "Dip 50 L SHORT of the meters", balance reset to 9550', mlast()[mc('Variance (L)')] === -50 && mlast()[mc('Stock Check')] === 'Dip 50 L SHORT of the meters' && tankRow('Diesel tank')[fc('Litres Left')] === 9550, mlast());
 check('  Last Dip column says SHORT (orange rule)', /dip 9,550 L vs meters 9,600 L - Dip 50 L SHORT/.test(tankRow('Diesel tank')[fc('Last Dip / Stock-take')]), tankRow('Diesel tank')[fc('Last Dip / Stock-take')]);
 M({ id: 22, entryType: 'Stock-take', fuelType: 'Diesel', tank: 'Diesel trailer (OM30)', litres: '150', timestamp: '2026-12-16T02:00:00.000Z' });
-check('first trailer dip sets the trailer balance (150, OK, no variance)', tankRow('Diesel trailer (OM30)')[fc('Litres Left')] === 150 && tankRow('Diesel trailer (OM30)')[fc('Level Check')] === 'OK' && mlast()[mc('Variance (L)')] === '' && /First dip/.test(mlast()[mc('Stock Check')]), [tankRow('Diesel trailer (OM30)'), mlast()]);
+check('trailer dip resets the balance to 150 (OK) and flags the 170 L difference from the meters', tankRow('Diesel trailer (OM30)')[fc('Litres Left')] === 150 && tankRow('Diesel trailer (OM30)')[fc('Level Check')] === 'OK' && mlast()[mc('Variance (L)')] === 170 && /170 L OVER/.test(mlast()[mc('Stock Check')]), [tankRow('Diesel trailer (OM30)'), mlast()]);
 M({ id: 23, entryType: 'Stock-take', fuelType: 'Petrol', tank: 'Petrol tank', litres: '310', timestamp: '2026-12-16T03:00:00.000Z' });
 check('petrol dip 310 vs 316 within 20 L -> matches', mlast()[mc('Stock Check')] === 'Matches the meters (within 20 L)' && mlast()[mc('Variance (L)')] === -6, mlast());
 M({ id: 24, entryType: 'Delivery', fuelType: 'Diesel', tank: 'Diesel tank', litres: '500', date: '2026-12-10', timestamp: '2026-12-10T03:00:00.000Z' });
@@ -181,7 +185,7 @@ S.recalcFuelStock(t.ss);
 
 // ---- usage windows ----
 const st2 = S.computeFuelStock(t.ss, '2026-12-20');
-check('used last 7 days / this month (to 20 Dec): diesel 400 / 438, petrol 34 / 43', tk.call(null, 'diesel') && st2.tanks.find((x) => x.role === 'diesel').week === 400 && st2.tanks.find((x) => x.role === 'diesel').month === 438 && st2.tanks.find((x) => x.role === 'petrol').week === 34 && st2.tanks.find((x) => x.role === 'petrol').month === 43, st2.tanks.map((x) => [x.role, x.week, x.month]));
+check('used last 7 days / this month (to 20 Dec, all records incl. the 3:00 pm one): diesel 400 / 438, petrol 39 / 48', tk.call(null, 'diesel') && st2.tanks.find((x) => x.role === 'diesel').week === 400 && st2.tanks.find((x) => x.role === 'diesel').month === 438 && st2.tanks.find((x) => x.role === 'petrol').week === 39 && st2.tanks.find((x) => x.role === 'petrol').month === 48, st2.tanks.map((x) => [x.role, x.week, x.month]));
 
 // ---- start date with a time of day ----
 tankRow('Diesel tank')[fc('Start Date')] = '2026-12-14 15:00';
@@ -202,7 +206,7 @@ const repStart = fs_.rows.findIndex((x = []) => /^Recent deliveries/.test(String
 check('report under the tank table: recent deliveries/dips, newest first', repStart === 5 && fs_.rows[repStart + 2][2] !== '' && fs_.rows.some((x = []) => x[0] === "2026-12"), fs_.rows.slice(4, 14));
 check('report lists the dip variance', fs_.rows.slice(repStart).some((x = []) => x[7] === -50), fs_.rows.slice(repStart, repStart + 9));
 const mi = fs_.rows.findIndex((x = []) => /^Litres pumped out per month/.test(String(x[0])));
-check('monthly usage row for 2026-12 (diesel 438, petrol 43, trailer 320)', mi > 0 && JSON.stringify(fs_.rows.find((x = []) => x[0] === "2026-12").slice(1, 4)) === JSON.stringify([438, 43, 320]), fs_.rows.find((x = []) => x[0] === "2026-12"));
+check('monthly usage row for 2026-12 (diesel 438, petrol 48, trailer 320)', mi > 0 && JSON.stringify(fs_.rows.find((x = []) => x[0] === "2026-12").slice(1, 4)) === JSON.stringify([438, 48, 320]), fs_.rows.find((x = []) => x[0] === "2026-12"));
 check('a recalc does not grow the sheet', (() => { const n = fs_.rows.filter((x) => x && x.some((c) => c !== '')).length; S.recalcFuelStock(t.ss); return fs_.rows.filter((x) => x && x.some((c) => c !== '')).length === n; })());
 
 // ---- starting meter reading on the tab overrides the default ----
@@ -213,11 +217,11 @@ check('a new starting meter reading (100 on 20 Dec) is used until a petrol recor
 
 // ---- backfill also fills petrol ----
 tankRow('Petrol tank')[fc('Starting Meter Reading')] = 11;
-tankRow('Petrol tank')[fc('Start Date')] = '2026-12-14';
+tankRow('Petrol tank')[fc('Start Date')] = '2026-12-14 15:20';
 fuel.rows.forEach((x, i) => { if (i && x[fcol('Fuel Type')] === 'Petrol') x[fcol('Opening Check')] = ''; });
 S.backfillOpeningChecks();
 const pc = fuel.rows.filter((x, i) => i && x[fcol('Fuel Type')] === 'Petrol').map((x) => [x[fcol('Date')], x[fcol('Opening Check')]]);
-check('backfill: petrol rows from 14 Dec checked against 11 then each other; earlier petrol rows left blank', JSON.stringify(pc) === JSON.stringify([['2026-12-01', ''], ['2026-12-14', 'Checked by Sheet: Matches starting meter reading'], ['2026-12-14', 'Checked by Sheet: Manually changed (last closing was 31)'], ['2026-12-13', ''], ['2026-12-15', 'Checked by Sheet: Matches last closing']]), pc);
+check('backfill: petrol rows from 14 Dec 15:20 checked against 11 then each other; earlier petrol rows (incl. 3:00 pm 14 Dec) left blank', JSON.stringify(pc) === JSON.stringify([['2026-12-01', ''], ['2026-12-14', ''], ['2026-12-14', 'Checked by Sheet: Matches starting meter reading'], ['2026-12-14', 'Checked by Sheet: Manually changed (last closing was 31)'], ['2026-12-13', ''], ['2026-12-15', 'Checked by Sheet: Matches last closing']]), pc);
 
 console.log(failures ? failures + ' FAILED' : 'ALL PASS');
 process.exit(failures ? 1 : 0);

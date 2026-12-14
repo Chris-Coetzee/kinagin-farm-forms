@@ -58,11 +58,11 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   const tanks = (dieselCheck) => ({ asOf: '2026-12-14T05:10:00.000Z', tanks: [
     { tank: 'Diesel tank', role: 'diesel', litres: dieselCheck ? 900 : 8000, check: dieselCheck || 'OK', low: 1000, capacity: null },
     { tank: 'Petrol tank', role: 'petrol', litres: 350, check: 'OK', low: 50, capacity: null },
-    { tank: 'Diesel trailer (OM30)', role: 'trailer', litres: null, check: 'Starting litres not entered - do a dip / stock-take on the fuel form, or type Starting Litres', low: null, capacity: 2000 }] });
+    { tank: 'Diesel trailer (OM30)', role: 'trailer', litres: 0, check: 'OK', low: null, capacity: 2000 }] });
   const state = { assets: [A('T5', 'John Deere 6110M', 'Tractors', 'hours'), A('MW1', 'Ride-on mower', 'Small engines', 'hours')], posts: [],
     meter: { diesel: { closing: 93738, opening: 93713, date: '2026-12-10', timestamp: '2026-12-10T01:00:23.608Z', by: 'Jolly Leonsikuna', suspect: false },
-      petrol: { closing: 11, opening: null, date: '2026-12-14', timestamp: '', by: '', suspect: false, fromStart: true },
-      meterStart: { diesel: { date: '', reading: null }, petrol: { date: '2026-12-14', reading: 11 } }, stock: tanks() } };
+      petrol: { closing: 11, opening: null, date: '2026-12-14', time: '15:20', timestamp: '', by: '', suspect: false, fromStart: true },
+      meterStart: { diesel: { date: '', reading: null }, petrol: { date: '2026-12-14', time: '15:20', reading: 11 } }, stock: tanks() } };
   const script = fakeScript(state); const scriptPort = await listen(script);
   const BASE = 'http://127.0.0.1:' + webPort, SYNC = 'http://127.0.0.1:' + scriptPort + '/exec';
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -95,7 +95,7 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   let { context, page, dialogs } = await newPhone();
   await openFuel(page);
   const lv = await page.evaluate(() => { const b = document.getElementById('fuelTankLevels'); return { shown: b.style.display !== 'none', text: b.innerText, cls: b.className }; });
-  check('tank levels shown at the top of the fuel form', lv.shown && /Diesel tank: 8,000 L/.test(lv.text) && /Petrol tank: 350 L/.test(lv.text) && /Diesel trailer \(OM30\): not set/.test(lv.text) && /auto/.test(lv.cls), lv);
+  check('tank levels shown at the top of the fuel form', lv.shown && /Diesel tank: 8,000 L/.test(lv.text) && /Petrol tank: 350 L/.test(lv.text) && /Diesel trailer \(OM30\): 0 L/.test(lv.text) && /auto/.test(lv.cls), lv);
   await shot(page, '#fuel form', '01-fuel-form-tank-levels.png');
 
   // ---- 2. petrol: opening from the starting petrol meter reading (11) ----

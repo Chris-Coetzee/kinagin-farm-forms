@@ -117,6 +117,20 @@
     .qr-box video { width: 100%; border-radius: 10px; background: #111; aspect-ratio: 1 / 1; object-fit: cover; margin: 10px 0; }
     .qr-box .qr-msg { color: #6b5200; background: #fff3cd; border-radius: 8px; padding: 8px 10px; font-size: 0.88rem; margin-bottom: 8px; display: none; }
     .qr-box .qr-msg.show { display: block; }
+    details.home-cat { display: block; }
+    details.home-cat > summary { list-style: none; position: relative; padding-right: 44px; }
+    details.home-cat > summary::-webkit-details-marker { display: none; }
+    details.home-cat > summary::after { content: '\25BE'; position: absolute; right: 18px; top: 50%; transform: translateY(-50%); font-size: 1.4rem; color: #2d6a4f; }
+    details.home-cat[open] > summary::after { content: '\25B4'; }
+    details.home-cat[open] > summary { border-left-color: #1b4332; background: #eef6f0; }
+    .cat-list, .hub-list { display: grid; gap: 10px; margin: 10px 0 4px 12px; }
+    .cat-list .form-card, .hub-list .form-card { padding: 16px; }
+    .manager-card { border-left-color: #8a5a00; }
+    .manager-card h2 { color: #6a4b00; }
+    canvas.sig-pad { width: 100%; height: 140px; border: 1px solid #ccc; border-radius: 8px; background: #fff; touch-action: none; display: block; margin-bottom: 6px; }
+    .ica-line, .att-line { border: 1px solid #c9d3cc; border-radius: 10px; padding: 10px 12px 4px; margin: 0 0 12px; background: #fbfdfb; }
+    .ica-line .line-head, .att-line .line-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 700; color: #2d6a4f; }
+    .line-head button { width: auto; padding: 6px 10px; margin: 0; }
   </style>
 </head>
 <body>
@@ -137,88 +151,86 @@
         <button type="button" id="copyLinkBtn" class="secondary" style="display:none;" onclick="copyAppLink()">Copy link for Safari</button>
       </div>
       <div id="syncBanner" class="sync-banner" style="display:none;"></div>
-      <h3 class="home-heading">Field records</h3>
-      <div class="form-card" onclick="openForm('spray')">
-        <h2>Spray Records</h2>
-        <p>Chemical applications, with withholding periods</p>
-      </div>
-      <div class="form-card" onclick="openForm('insect')">
-        <h2>Insect Reports</h2>
-        <p>Trap counts from orchard blocks</p>
-      </div>
-      <div class="form-card" onclick="openForm('irrigation')">
-        <h2>Irrigation Records</h2>
-        <p>Water applied to blocks</p>
-      </div>
-      <div class="form-card" onclick="openForm('fertigation')">
-        <h2>Fertiliser Applications</h2>
-        <p>Fertigation, spreading, foliar and compost</p>
-      </div>
-      <div class="form-card" onclick="openForm('harvest')">
-        <h2>Harvesting Records</h2>
-        <p>Bins, lot ID and withholding period check</p>
-      </div>
-      <div class="form-card" onclick="openForm('fuel')">
-        <h2>Diesel &amp; Petrol</h2>
-        <p>Fuel usage by equipment</p>
-      </div>
-      <div class="form-card" onclick="openForm('service')">
-        <h2>Machinery Service</h2>
-        <p>Record a service on a vehicle, tractor, machine or pump</p>
-      </div>
-      <div class="form-card" onclick="openForm('compost')">
-        <h2>Compost Treatment</h2>
-        <p>Compost batches, temperatures and turning</p>
-      </div>
-      <h3 class="home-heading">Packing shed</h3>
-      <div class="form-card" onclick="openForm('packing')">
-        <h2>Packing Record</h2>
-        <p>Packaging used, batch, customer and dispatch</p>
-      </div>
-      <div class="form-card" onclick="openForm('process')">
-        <h2>Process Monitoring</h2>
-        <p>Checks during a packing session</p>
-      </div>
-      <h3 class="home-heading">Freshcare registers and logs</h3>
-      <div class="form-card" onclick="openForm('chemical')">
-        <h2>Chemical Stock</h2>
-        <p>Chemicals received, used, disposed or counted</p>
-      </div>
-      <div class="form-card" onclick="openForm('chemauth')">
-        <h2>Chemical Authorisation</h2>
-        <p>Who may store, handle, apply and dispose of chemicals</p>
-      </div>
-      <div class="form-card" onclick="openForm('calibration')">
-        <h2>Calibration</h2>
-        <p>Sprayers, injectors, spreaders and scales</p>
-      </div>
-      <div class="form-card" onclick="openForm('maintenance')">
-        <h2>Maintenance &amp; Cleaning</h2>
-        <p>Repairs, servicing and cleaning records</p>
-      </div>
-      <div class="form-card" onclick="openForm('car')">
-        <h2>Corrective Actions</h2>
-        <p>Problems found, root cause and fixes</p>
-      </div>
-      <div class="form-card" onclick="openForm('complaint')">
-        <h2>Complaints</h2>
-        <p>Customer feedback, investigation and response</p>
-      </div>
-      <div class="form-card" onclick="openForm('bait')">
-        <h2>Bait Station Check</h2>
-        <p>Rodent bait station results</p>
-      </div>
-      <div class="form-card" onclick="openForm('pestsighting')">
-        <h2>Pest Sighting</h2>
-        <p>Animals or vermin seen near produce</p>
-      </div>
-      <div class="form-card" onclick="openForm('training')">
-        <h2>Training Register</h2>
-        <p>Inductions, chemical training and expiry dates</p>
-      </div>
-      <div class="form-card" onclick="openForm('visitor')">
-        <h2>Visitor Sign-in</h2>
-        <p>Health declaration and hygiene briefing</p>
+      <h3 class="home-heading">Forms</h3>
+      <details class="home-cat" data-cat="spray">
+        <summary class="form-card cat-card"><h2>Spraying &amp; Crop</h2><p>Spray, insects, irrigation, fertiliser, compost</p></summary>
+        <div class="cat-list">
+        <div class="form-card" onclick="openForm('spray')">
+          <h2>Spray Records</h2>
+          <p>Chemical applications, with withholding periods</p>
+        </div>
+        <div class="form-card" onclick="openForm('insect')">
+          <h2>Insect Reports</h2>
+          <p>Trap counts from orchard blocks</p>
+        </div>
+        <div class="form-card" onclick="openForm('irrigation')">
+          <h2>Irrigation Records</h2>
+          <p>Water applied to blocks</p>
+        </div>
+        <div class="form-card" onclick="openForm('fertigation')">
+          <h2>Fertiliser Applications</h2>
+          <p>Fertigation, spreading, foliar and compost</p>
+        </div>
+        <div class="form-card" onclick="openForm('compost')">
+          <h2>Compost Treatment</h2>
+          <p>Compost batches, temperatures and turning</p>
+        </div>
+        </div>
+      </details>
+      <details class="home-cat" data-cat="harvest">
+        <summary class="form-card cat-card"><h2>Harvest &amp; Packing</h2><p>Harvest, packing record, process checks</p></summary>
+        <div class="cat-list">
+        <div class="form-card" onclick="openForm('harvest')">
+          <h2>Harvesting Records</h2>
+          <p>Bins, lot ID and withholding period check</p>
+        </div>
+        <div class="form-card" onclick="openForm('packing')">
+          <h2>Packing Record</h2>
+          <p>Packaging used, batch, customer and dispatch</p>
+        </div>
+        <div class="form-card" onclick="openForm('process')">
+          <h2>Process Monitoring</h2>
+          <p>Checks during a packing session</p>
+        </div>
+        </div>
+      </details>
+      <details class="home-cat" data-cat="fuel">
+        <summary class="form-card cat-card"><h2>Fuel &amp; Machinery</h2><p>Diesel &amp; petrol, servicing, maintenance &amp; cleaning</p></summary>
+        <div class="cat-list">
+        <div class="form-card" onclick="openForm('fuel')">
+          <h2>Diesel &amp; Petrol</h2>
+          <p>Fuel usage by equipment</p>
+        </div>
+        <div class="form-card" onclick="openForm('service')">
+          <h2>Machinery Service</h2>
+          <p>Record a service on a vehicle, tractor, machine or pump</p>
+        </div>
+        <div class="form-card" onclick="openForm('maintenance')">
+          <h2>Maintenance &amp; Cleaning</h2>
+          <p>Repairs, servicing and cleaning records</p>
+        </div>
+        </div>
+      </details>
+      <details class="home-cat" data-cat="visitors">
+        <summary class="form-card cat-card"><h2>Visitors &amp; Pests</h2><p>Visitor sign-in, bait stations, pest sightings</p></summary>
+        <div class="cat-list">
+        <div class="form-card" onclick="openForm('visitor')">
+          <h2>Visitor Sign-in</h2>
+          <p>Health declaration, where from, signature</p>
+        </div>
+        <div class="form-card" onclick="openForm('bait')">
+          <h2>Bait Station Check</h2>
+          <p>Rodent bait station results</p>
+        </div>
+        <div class="form-card" onclick="openForm('pestsighting')">
+          <h2>Pest Sighting</h2>
+          <p>Animals or vermin seen near produce</p>
+        </div>
+        </div>
+      </details>
+      <div class="form-card manager-card" id="managerCard" onclick="openManager()">
+        <h2><span class="lock-icon" title="PIN needed">🔒</span>Manager / Locked forms</h2>
+        <p>Freshcare registers and ICA-30 forms. Needs your name and PIN.</p>
       </div>
       <h3 class="home-heading">This phone</h3>
       <div class="form-card" onclick="showRecords()">
@@ -229,6 +241,159 @@
         <h2>Cloud Sync Settings</h2>
         <p>Connect to shared Google Sheet</p>
       </div>
+    </div>
+
+    <!-- Manager / Locked forms: only reachable after a PIN. Cards keep openForm('id') so the PIN code finds them. -->
+    <div id="lockedHub" class="form-view">
+      <h2 style="margin-bottom:4px;">Manager / Locked forms</h2>
+      <p class="note" id="hubWho" style="margin-bottom:12px;"></p>
+      <h3 class="home-heading" id="hubFreshHead">Freshcare registers and logs</h3>
+      <div class="hub-list" id="hubFresh">
+        <div class="form-card" onclick="openForm('chemical')">
+          <h2>Chemical Stock</h2>
+          <p>Chemicals received, used, disposed or counted</p>
+        </div>
+        <div class="form-card" onclick="openForm('chemauth')">
+          <h2>Chemical Authorisation</h2>
+          <p>Who may store, handle, apply and dispose of chemicals</p>
+        </div>
+        <div class="form-card" onclick="openForm('calibration')">
+          <h2>Calibration</h2>
+          <p>Sprayers, injectors, spreaders and scales</p>
+        </div>
+        <div class="form-card" onclick="openForm('car')">
+          <h2>Corrective Actions</h2>
+          <p>Problems found, root cause and fixes</p>
+        </div>
+        <div class="form-card" onclick="openForm('complaint')">
+          <h2>Complaints</h2>
+          <p>Customer feedback, investigation and response</p>
+        </div>
+        <div class="form-card" onclick="openForm('training')">
+          <h2>Training Register</h2>
+          <p>Inductions, chemical training and expiry dates</p>
+        </div>
+      </div>
+      <h3 class="home-heading" id="hubIcaHead">ICA-30 Hard condition of avocados</h3>
+      <div class="hub-list" id="hubIca">
+        <div class="form-card" onclick="openForm('growerdec')">
+          <h2>ICA-30 Grower Declaration</h2>
+          <p>Declaration that goes with each delivery to the packer</p>
+        </div>
+        <div class="form-card" onclick="openForm('ica30harvest')">
+          <h2>ICA-30 Harvest &amp; Storage Register</h2>
+          <p>Harvest lots, inspection and secure storage within 24 h</p>
+        </div>
+        <div class="form-card" onclick="openForm('ica30training')">
+          <h2>ICA-30 Picker Training Register</h2>
+          <p>Training session with every picker signing</p>
+        </div>
+      </div>
+      <p class="info-box" id="hubNone" style="display:none;">Your name has no locked forms. Ask the manager to give you access in the Users tab of the Sheet.</p>
+      <button type="button" class="secondary" style="margin-top:14px;" onclick="lockManager()">Lock and go home</button>
+    </div>
+
+    <!-- ICA-30 Grower Declaration (FM064 Rev 0) – locked, ICA-30 access -->
+    <div id="growerdec" class="form-view">
+      <div class="success" id="growerdecSuccess">Grower declaration saved. <button type="button" class="ghost" onclick="Ica30.printLast()">Print / PDF</button></div>
+      <h2 style="margin-bottom:6px;">GROWER DECLARATION</h2>
+      <p class="note" style="margin-bottom:12px;">ICA-30 (Hard Condition of Avocados). One declaration goes with each delivery to the packer. Pick a lot from the Harvest &amp; Storage Register to fill a line.</p>
+      <form onsubmit="return saveForm(event, 'growerdec')">
+        <div class="field"><label>Docket number</label><input type="text" name="docketNo" id="gdDocket" readonly class="auto-filled"></div>
+        <div class="field"><label>I (full printed name)</label><input type="text" name="signatoryName" id="gdSignatory" required></div>
+        <div class="field"><label>an authorised signatory of –</label><input type="text" name="growerBusiness" value="SETH INVESTMENT PTY LTD TRADING AS KINAGIN FARM" required></div>
+        <div class="field"><label>Interstate Product (IP) No</label><input type="text" name="growerIp" value="Q9797" required></div>
+        <div class="field"><label>Hereby declare that the avocados listed below and delivered to - (Business name)</label><input type="text" name="packerName" id="gdPacker" value="Dorian Consultancy" required></div>
+        <div class="field"><label>Interstate Product (IP) No (packer)</label><input type="text" name="packerIp" id="gdPackerIp" value="Q4121" required></div>
+        <div class="field"><label>on - (date)</label><input type="date" name="deliveryDate" required></div>
+        <p style="margin:6px 0;">for grading, packing, post-harvest inspection and certification under ICA operational Procedure ICA-30 (Hard Condition of Avocados) were –</p>
+        <div class="field"><label class="checkline"><input type="checkbox" name="stmtAccredited" value="Yes" required> harvested by a business holding current accreditation under Part A of Operational Procedure ICA-30;</label></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="stmtInspected" value="Yes" required> inspected at harvest, verified to be in a hard condition and stored in secure conditions within 24 hours;</label></div>
+        <h3 class="form-section">The identity of the avocados to be certified –</h3>
+        <div id="gdLines"></div>
+        <button type="button" class="ghost" id="gdAddLine" onclick="Ica30.addLine()">Add another line</button>
+        <div class="field" style="margin-top:12px;"><label>Additional Comments (note any non-conformance detected at grading and packing):</label><textarea name="comments"></textarea></div>
+        <div class="field"><label class="checkline"><input type="checkbox" name="stmtAuthorised" value="Yes" required> I am authorised to sign on behalf of the business and the information given above is to the best of my knowledge true and correct in every particular.</label></div>
+        <div class="field sig-field"><label>Signature</label><canvas class="sig-pad" id="gdSignature" width="600" height="180"></canvas><button type="button" class="secondary sig-clear" onclick="KSig.clear(document.getElementById('gdSignature'))">Clear signature</button></div>
+        <div class="field"><label>(date)</label><input type="date" name="signDate" required></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select></div>
+        <button type="submit">Save Grower Declaration</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- ICA-30 Harvest and Storage Register – locked, ICA-30 access -->
+    <div id="ica30harvest" class="form-view">
+      <div class="success" id="ica30harvestSuccess">Harvest lot saved to the register.</div>
+      <h2 style="margin-bottom:6px;">ICA-30 Harvest &amp; Storage Register</h2>
+      <p class="note" style="margin-bottom:12px;">One entry per harvest lot. Fruit must be inspected at harvest and in secure storage within 24 hours. Anything outside that is flagged in the register (Register Check).</p>
+      <form onsubmit="return saveForm(event, 'ica30harvest')">
+        <div class="row2">
+          <div class="field"><label>Business name</label><input type="text" name="businessName" value="SETH INVESTMENT PTY LTD TRADING AS KINAGIN FARM" required></div>
+          <div class="field"><label>Business IP No</label><input type="text" name="businessIp" value="Q9797" required></div>
+        </div>
+        <div class="field"><label>Lot reference</label><input type="text" name="lotRef" id="ihLot" required><p class="note">Made automatically; change it if your bins or dockets use another lot number.</p></div>
+        <div class="row2">
+          <div class="field"><label>Source block reference</label><input type="text" name="blockRef" required></div>
+          <div class="field"><label>Cultivar</label><select name="cultivar" required><option value="">Select</option><option>Hass</option><option>Lamb Hass</option></select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Harvest date</label><input type="date" name="harvestDate" id="ihHarvestDate" required></div>
+          <div class="field"><label>Harvest finish time</label><input type="time" name="harvestTime" id="ihHarvestTime" required></div>
+        </div>
+        <div class="field"><label>Harvest container ID numbers</label><input type="text" name="containerIds" required placeholder="e.g. 2321-2348"></div>
+        <div class="row2">
+          <div class="field"><label>Number of containers</label><input type="number" name="containerCount" min="1" step="1" inputmode="numeric" required></div>
+          <div class="field"><label>Container type</label><input type="text" name="containerType" list="ihContainerTypes" required><datalist id="ihContainerTypes"><option value="Bins"><option value="Field crates"></datalist></div>
+        </div>
+        <div class="field"><label>Harvest supervisor</label><select name="supervisor" class="people" required></select></div>
+        <h3 class="form-section">Harvest inspection</h3>
+        <div class="row2">
+          <div class="field"><label>Inspection done at harvest?</label><select name="inspectionDone" id="ihInspDone" required onchange="Ica30.harvestChanged()"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+          <div class="field"><label>Inspected by</label><select name="inspectedBy" id="ihInspBy" class="people"></select></div>
+        </div>
+        <div class="field"><label>Inspection result</label><select name="inspectionResult" id="ihResult" onchange="Ica30.harvestChanged()"><option value="">Select</option><option>All fruit hard – conforming</option><option>Non-conforming fruit found and removed</option></select></div>
+        <div class="field" id="ihDisposalBox" style="display:none;"><label>What was done with the non-conforming fruit</label><input type="text" name="disposal" id="ihDisposal"></div>
+        <h3 class="form-section">Secure storage</h3>
+        <div class="row2">
+          <div class="field"><label>Date into secure storage</label><input type="date" name="storageDate" id="ihStoreDate" required></div>
+          <div class="field"><label>Time into secure storage</label><input type="time" name="storageTime" id="ihStoreTime" required></div>
+        </div>
+        <div class="meter-note" id="ihCheck" style="display:none;"></div>
+        <div class="field"><label>Storage location / description</label><input type="text" name="storageDescription" list="ihStorageList" required><datalist id="ihStorageList"><option value="Cold room"></datalist></div>
+        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select></div>
+        <button type="submit">Save Harvest Lot</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
+    <!-- ICA-30 Picker Training Register – locked, ICA-30 access. One session, many attendees (one Sheet row each). -->
+    <div id="ica30training" class="form-view">
+      <div class="success" id="ica30trainingSuccess">Training session saved. <button type="button" class="ghost" onclick="Ica30.printLast()">Print / PDF</button></div>
+      <h2 style="margin-bottom:6px;">ICA-30 Picker Training Register</h2>
+      <p class="note" style="margin-bottom:12px;">Fill in the session once, then add each picker. Every picker signs on this phone.</p>
+      <form onsubmit="return saveForm(event, 'ica30training')">
+        <div class="row2">
+          <div class="field"><label>Business name</label><input type="text" name="businessName" value="SETH INVESTMENT PTY LTD TRADING AS KINAGIN FARM" required></div>
+          <div class="field"><label>Business IP No</label><input type="text" name="businessIp" value="Q9797" required></div>
+        </div>
+        <div class="field"><label>Session ID</label><input type="text" name="sessionId" id="itSession" readonly class="auto-filled"></div>
+        <div class="row2">
+          <div class="field"><label>Training date</label><input type="date" name="trainingDate" required></div>
+          <div class="field"><label>Training type</label><select name="trainingType" required><option value="">Select</option><option>Induction (new picker)</option><option>Refresher</option><option>Other</option></select></div>
+        </div>
+        <div class="field"><label>Training details (what was covered)</label><textarea name="trainingDetails"></textarea></div>
+        <div class="field"><label>Certification Controller (trainer)</label><select name="controllerName" id="itController" class="people" required></select></div>
+        <div class="field sig-field"><label>Certification Controller signature</label><canvas class="sig-pad" id="itControllerSig" width="600" height="180"></canvas><button type="button" class="secondary sig-clear" onclick="KSig.clear(document.getElementById('itControllerSig'))">Clear signature</button></div>
+        <h3 class="form-section">Attendees</h3>
+        <div id="itAttendees"></div>
+        <button type="button" class="ghost" id="itAdd" onclick="Ica30.addAttendee()">Add name</button>
+        <div class="field" style="margin-top:12px;"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select></div>
+        <button type="submit">Save Training Session</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
     </div>
 
     <div id="settings" class="form-view">
@@ -1252,7 +1417,10 @@
       <form onsubmit="return saveForm(event, 'visitor')">
         <div class="field"><label>Date</label><input type="date" name="date" required></div>
         <div class="field"><label>Visitor name</label><input type="text" name="visitorName" required></div>
+        <div class="field"><label>Phone number</label><input type="tel" name="phone" id="visitorPhone" inputmode="tel" required oninput="this.value=this.value.replace(/[^0-9+ ]/g,'')" placeholder="e.g. 0412 345 678"></div>
         <div class="field"><label>Company (optional)</label><input type="text" name="company"></div>
+        <div class="field"><label>Where have you come from (town / last property visited)</label><input type="text" name="cameFrom" required></div>
+        <div class="field"><label>Where are you going on the farm</label><input type="text" name="goingTo" required placeholder="e.g. packing shed, blocks 3-5, workshop"></div>
         <div class="field"><label>Purpose of visit</label><input type="text" name="purpose" required></div>
         <div class="row2">
           <div class="field"><label>Time in</label><input type="time" name="timeIn" required></div>
@@ -1261,6 +1429,7 @@
         <div class="field"><label class="checkline"><input type="checkbox" name="healthDeclaration" value="Yes" required> Visitor confirms they are well, with no illness that could spread through handling produce</label></div>
         <div class="field"><label class="checkline"><input type="checkbox" name="hygieneBriefed" value="Yes" required> Visitor given hygiene and biosecurity rules (handwashing, where they may go)</label></div>
         <div class="field"><label>Host</label><select name="host" class="people" required></select></div>
+        <div class="field sig-field"><label>Visitor signature</label><canvas class="sig-pad" id="visitorSignature" width="600" height="180"></canvas><button type="button" class="secondary sig-clear" onclick="KSig.clear(document.getElementById('visitorSignature'))">Clear signature</button></div>
         <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
         <button type="submit">Sign Visitor In</button>
@@ -1622,7 +1791,9 @@
     // Forms that need an authorised person's name + PIN to open and submit.
     // To lock or unlock a form, add or remove its id here AND in LOCKED_TYPES in GoogleAppsScript.js.
     // Maintenance & Cleaning is open (no PIN) so workers can record slashing / mowing themselves (Dec 2026).
-    const LOCKED_FORMS = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint'];
+    // ICA-30 forms (growerdec, ica30harvest, ica30training) need ICA-30 access instead of the admin role (see ica30.js).
+    const LOCKED_FORMS = ['chemical', 'calibration', 'car', 'training', 'chemauth', 'complaint', 'growerdec', 'ica30harvest', 'ica30training'];
+    const ICA30_FORMS = ['growerdec', 'ica30harvest', 'ica30training'];
     const PIN_IDLE_MS = 15 * 60 * 1000;   // auto-lock after 15 minutes without use
     const PIN_MAX_FAILS = 5;              // wrong PINs allowed before the delay
     const PIN_DELAY_MS = 30 * 1000;       // delay after too many wrong PINs
@@ -1870,7 +2041,11 @@
     }
 
     function openForm(id, auth) {
-      if (isLockedForm(id) && !(auth && auth.name && auth.hash)) { showPinPrompt(id); return; }
+      if (isLockedForm(id) && !(auth && auth.name && auth.hash)) {
+        // Already unlocked through the Manager / Locked forms tile: no second PIN.
+        if (managerAuthValid() && canOpenLocked(managerAuth, id)) auth = { name: managerAuth.name, hash: managerAuth.hash };
+        else { showPinPrompt(id); return; }
+      }
       hideAllViews();
       const view = document.getElementById(id);
       view.classList.add('active');
@@ -1888,6 +2063,7 @@
       if (id === 'harvest') harvestReleaseChanged();
       if (id === 'compost') compostEntryChanged();
       if (id === 'complaint') complaintNumberDefault();
+      if (window.Ica30) Ica30.onOpen(id);
     }
 
     // ---- GB-10 helpers: sign-off, slashing blocks, release, compost, complaints ----
@@ -2718,6 +2894,7 @@
     // Returns an error message (string) or '' when the type-specific checks pass.
     // Questions that need a yes/no use confirm().
     function checkForm(type, form) {
+      if (window.Ica30) { const icaProblem = Ica30.check(type, form); if (icaProblem) return icaProblem; }
       if (type === 'spray') {
         if (!selectedBlocks('sprayBlocks').length) return 'Select at least one block.';
         if (!document.getElementById('sprayCrop').value) return 'Select macadamia blocks or avocado blocks, not a mix.';
@@ -2915,6 +3092,7 @@
         record.dipMethod = kind === 'dip' ? form.elements['dipMethod'].value : '';
         return;
       }
+      if (window.Ica30) Ica30.addFields(type, form, record);
       if (type === 'spray') {
         const products = collectSprayProducts();
         const ehd = computeEhd(record.date, products);
@@ -3165,6 +3343,44 @@
 
     function isLockedForm(id) { return LOCKED_FORMS.indexOf(id) !== -1; }
 
+    // Who may open which locked form: ICA-30 forms need ICA-30 access, the others the admin role.
+    // 'manager' (the Manager / Locked forms tile) needs either.
+    function canOpenLocked(user, id) {
+      if (!user) return false;
+      if (id === 'manager') return user.role === 'admin' || !!user.ica;
+      if (ICA30_FORMS.indexOf(id) !== -1) return !!user.ica;
+      return user.role === 'admin';
+    }
+
+    // -- Manager / Locked forms tile: one PIN opens a list of the locked forms this person may use --
+    let managerAuth = null;
+    function managerAuthValid() { return !!(managerAuth && Date.now() - managerAuth.lastActivity <= PIN_IDLE_MS); }
+    function openManager() {
+      if (managerAuthValid() && canOpenLocked(managerAuth, 'manager')) { showManagerHub(); return; }
+      managerAuth = null;
+      showPinPrompt('manager');
+    }
+    function showManagerHub() {
+      hideAllViews();
+      document.getElementById('lockedHub').classList.add('active');
+      const a = managerAuth || {};
+      document.getElementById('hubWho').textContent = 'Unlocked for ' + (a.name || '') + '. Locks again after 15 minutes without use.';
+      let shown = 0;
+      document.querySelectorAll('#lockedHub .form-card').forEach(function (cardEl) {
+        const m = String(cardEl.getAttribute('onclick') || '').match(/openForm\('([^']+)'/);
+        const ok = !!(m && canOpenLocked(a, m[1]));
+        cardEl.style.display = ok ? '' : 'none';
+        if (ok) shown++;
+      });
+      ['hubFresh', 'hubIca'].forEach(function (listId) {
+        const any = Array.prototype.some.call(document.querySelectorAll('#' + listId + ' .form-card'), function (c) { return c.style.display !== 'none'; });
+        document.getElementById(listId).style.display = any ? '' : 'none';
+        document.getElementById(listId + 'Head').style.display = any ? '' : 'none';
+      });
+      document.getElementById('hubNone').style.display = shown ? 'none' : 'block';
+    }
+    function lockManager() { managerAuth = null; showHome(); }
+
     function loadUsers() {
       try {
         const data = JSON.parse(localStorage.getItem(USERS_KEY) || 'null');
@@ -3205,7 +3421,9 @@
         noteKeyReply(data);
         if (data && data.status === 'ok' && Array.isArray(data.users) && data.salt !== undefined) {
           const users = data.users.filter(function (u) { return u && u.name && u.hash; }).map(function (u) {
-            return { name: String(u.name), role: String(u.role || 'worker').toLowerCase(), hash: String(u.hash) };
+            const role = String(u.role || 'worker').toLowerCase();
+            // ica: ICA-30 access from the Users tab. An older script sends none: then admins only.
+            return { name: String(u.name), role: role, hash: String(u.hash), ica: u.ica === undefined ? role === 'admin' : u.ica === true };
           });
           try { localStorage.setItem(USERS_KEY, JSON.stringify({ url: url, salt: String(data.salt), users: users, fetchedAt: Date.now() })); } catch (e) {}
           if (document.getElementById('pinOverlay').classList.contains('open') && pinFormId) showPinPrompt(pinFormId, true);
@@ -3271,6 +3489,7 @@
     }
 
     function formTitle(id) {
+      if (id === 'manager') return 'Manager / Locked forms';
       const card = document.querySelector('.form-card[onclick^="openForm(\'' + id + '\'"] h2');
       return card ? card.textContent.replace(/^\s*\u{1F512}\s*/u, '').trim() : id;
     }
@@ -3355,12 +3574,14 @@
         return;
       }
       try { localStorage.removeItem(PIN_FAIL_KEY); } catch (e) {}
-      if (match.role !== 'admin') {
+      if (!canOpenLocked(match, pinFormId)) {
         setPinMsg(match.name + ' is not authorised to open this form. Ask an admin.');
         return;
       }
       const id = pinFormId;
       closePinPrompt();
+      managerAuth = { name: match.name, hash: hash, role: match.role, ica: !!match.ica, lastActivity: Date.now() };
+      if (id === 'manager') { showManagerHub(); return; }
       openForm(id, { name: match.name, hash: hash });
     }
 
@@ -3427,7 +3648,7 @@
       }
     }
     ['click', 'keydown', 'input', 'touchstart', 'change'].forEach(function (name) {
-      document.addEventListener(name, function () { if (pinSession) pinSession.lastActivity = Date.now(); }, true);
+      document.addEventListener(name, function () { if (pinSession) pinSession.lastActivity = Date.now(); if (managerAuthValid()) managerAuth.lastActivity = Date.now(); }, true);
     });
     setInterval(checkPinIdle, 15000);
 
@@ -4529,7 +4750,8 @@
 
     // Petrol meter installed 14 Dec 2026 reading 11 (owner). Used until the phone has the Sheet's Fuel Stock values.
     // Keep in step with DEFAULT_METER_START in GoogleAppsScript.js.
-    const PETROL_METER_START = { date: '2026-12-14', reading: 11 };
+    // Read at about 3:20 pm on 14 Dec 2026 (after earlier fill-ups that day): only records saved after 15:20 count.
+    const PETROL_METER_START = { date: '2026-12-14', time: '15:20', reading: 11 };
     function readLastMeterCache() {
       let cached = null;
       try { cached = JSON.parse(localStorage.getItem(LAST_METER_KEY) || 'null'); } catch (e) {}
@@ -4541,11 +4763,17 @@
       const cached = readLastMeterCache();
       if (cached && cached.meterStart && cached.meterStart[key] && typeof cached.meterStart[key] === 'object') {
         const m = cached.meterStart[key];
-        return { date: String(m.date || ''), reading: typeof m.reading === 'number' ? m.reading : null };
+        return { date: String(m.date || ''), time: String(m.time || ''), reading: typeof m.reading === 'number' ? m.reading : null };
       }
-      return key === 'petrol' ? PETROL_METER_START : { date: '', reading: null };
+      return key === 'petrol' ? PETROL_METER_START : { date: '', time: '', reading: null };
     }
-    function meterStartTime(ymd) { return Date.parse(ymd + 'T00:00:00+10:00') || 0; }
+    function meterStartTime(ymd, hm) { return Date.parse(ymd + 'T' + (/^\d{2}:\d{2}$/.test(String(hm || '')) ? hm : '00:00') + ':00+10:00') || 0; }
+    // True when a fuel record is from before the meter's starting reading (date, or date + time of day).
+    function beforeMeterStart(r, start) {
+      const t = Date.parse(r.timestamp || '');
+      if (start.time && !isNaN(t)) return t < meterStartTime(start.date, start.time);
+      return !!(r.date && r.date < start.date);
+    }
 
     // The newest pump closing of one fuel: from this phone's records, the copy of the Sheet's answer and the starting
     // meter reading, whichever is newest. Returns { closing, suspect, source, date, by, fromStart } or null.
@@ -4558,7 +4786,7 @@
       loadRecords().forEach(function (r) {
         if (r.type !== 'fuel' || r.fuelType !== fuel) return;
         if (fuel === 'Diesel' ? (r.fillSource === 'Jerry can / drum' || r.fillSource === 'Service station' || r.fillSource === TRAILER_OUT) : (r.fillSource && r.fillSource !== 'Farm bowser')) return;
-        if (fromStart && r.date && r.date < start.date) return;
+        if (fromStart && beforeMeterStart(r, start)) return;
         const closing = parseFloat(r.closingTotal);
         if (r.closingTotal === '' || r.closingTotal === undefined || isNaN(closing)) return;
         const opening = parseFloat(r.openingTotal);
@@ -4569,9 +4797,9 @@
       const cached = readLastMeterCache();
       if (cached && cached[key] && typeof cached[key].closing === 'number') {
         const d = cached[key];
-        candidates.push({ closing: d.closing, suspect: !!d.suspect, time: d.fromStart ? meterStartTime(d.date) : (Date.parse(d.timestamp || '') || 0), source: d.fromStart ? 'the starting meter reading' : 'the Google Sheet', date: d.date || '', by: d.by || '', fromStart: !!d.fromStart });
+        candidates.push({ closing: d.closing, suspect: !!d.suspect, time: d.fromStart ? meterStartTime(d.date, d.time) : (Date.parse(d.timestamp || '') || 0), source: d.fromStart ? 'the starting meter reading' : 'the Google Sheet', date: d.date || '', by: d.by || '', fromStart: !!d.fromStart });
       }
-      if (fromStart) candidates.push({ closing: start.reading, suspect: false, time: meterStartTime(start.date), source: 'the starting meter reading', date: start.date, by: '', fromStart: true });
+      if (fromStart) candidates.push({ closing: start.reading, suspect: false, time: meterStartTime(start.date, start.time), source: 'the starting meter reading', date: start.date, by: '', fromStart: true });
       if (!candidates.length) return null;
       candidates.sort(function (a, b) { return b.time - a.time || (a.fromStart ? 1 : 0) - (b.fromStart ? 1 : 0); });
       return candidates[0];
@@ -4868,8 +5096,9 @@
       const successEl = document.getElementById(type + 'Success');
       if (successEl) {
         successEl.style.display = 'block';
-        setTimeout(function () { successEl.style.display = 'none'; }, 4000);
+        setTimeout(function () { successEl.style.display = 'none'; }, (type === 'growerdec' || type === 'ica30training') ? 20000 : 4000);
       }
+      if (window.Ica30) Ica30.afterSave(type, form);
       if (form) {
         form.reset();
         setDefaultDates(form);
@@ -4958,6 +5187,7 @@
           (r.litres ? 'Litres: ' + esc(r.litres) + '<br>' : '') +
           (r.completedBy ? 'Completed by: ' + esc(r.completedBy) + '<br>' : '') +
           (r.authName ? 'Unlocked by: ' + esc(r.authName) + '<br>' : '') +
+          (window.Ica30 ? Ica30.recordExtra(r) : '') +
           (r.syncStatus === 'rejected' ? '<div class="reject-note">Rejected: ' + esc(r.syncError || 'PIN check failed') + '<br>This record is still saved on this phone. Fix the Users tab in the Sheet, then tap Sync now.</div>' : '') +
           '<small style="color:#666;">Saved ' + esc(saved && !isNaN(saved) ? saved.toLocaleString() : '') + '</small>' +
           '</div>';
@@ -5137,5 +5367,6 @@
       });
     }
   </script>
+  <script src="ica30.js"></script>
 </body>
 </html>
