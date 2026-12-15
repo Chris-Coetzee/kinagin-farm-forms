@@ -20,7 +20,7 @@ users.rows.push(['Chris Coetzee', '1111', 'admin', 'Y']);
 users.rows.push(['Wayne Taylor', '2222', 'worker', '']);
 users.rows.push(['Ken Liang', '3333', 'worker', '']);
 users.rows.push(['Admin NoIca', '4444', 'admin', '']);
-check('version 13', t.sandbox.SCRIPT_VERSION === 13);
+check('version 14', t.sandbox.SCRIPT_VERSION === 14);
 check('ping says ica30 + visitorSignature', t.get({ ping: '1' }).ica30 === true && t.get({ ping: '1' }).visitorSignature === true);
 
 // Access column

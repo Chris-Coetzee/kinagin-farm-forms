@@ -132,11 +132,22 @@
  *    Manager / Locked forms hub. They need an active admin's name + PIN, like the Freshcare registers. Older phone apps that
  *    still send deliveries / dips from the Diesel & Petrol form (no PIN) are refused with code 'auth'.
  *
+ * Version 14 (multi-person training sessions, Dec 2026):
+ *  - The Training Register form sends ONE record per session with an 'attendees' list (name, signature, certificate no.,
+ *    sign-off) plus the topics ticked (Freshcare 4.2 / ICA-30 / farm). The script writes one row per person, all with the same
+ *    'Session ID': 'Trainee', 'Topic' (topics joined with ;), 'Topic Source', 'Other Topic', 'Trainer / Provider', 'Expiry',
+ *    'Certificate No.', 'Trainee Sign-off' (name + phone time, as before), 'Trainee Signature' (drawn, stored like the ICA-30
+ *    signatures), 'Attendee No', 'Attendees In Session'. A new 'Training Check' column is orange unless it starts with OK
+ *    (no signature; chemical users course without a certificate number; expiry before the training date).
+ *  - The ICA-30 Picker Training Register also saves the topics ticked ('Topics Covered', 'Other Topic').
+ *  - Older phone apps still send one trainee per record; that is written exactly as before. New columns are added at the end
+ *    of the existing tabs automatically. ?ping=1 reports trainingSessions:true.
+ *
  * After pasting this code: Deploy > Manage deployments > Edit (pencil) >
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 13;
+var SCRIPT_VERSION = 14;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -197,7 +208,10 @@ var V5_FIELDS = {
   calibration: [['Equipment ID', 'equipmentId'], ['Equipment Location', 'equipmentLocation']],
   maintenance: [['Blocks', 'blocks'], ['Crop', 'crop']],
   car: [['Short-term Fix Completed', 'shortFixDone'], ['Long-term Fix Responsible', 'longFixResponsible'], ['Long-term Fix Completed', 'longFixDone']],
-  training: [['Trainee Sign-off', 'signOff']],
+  training: [['Trainee Sign-off', 'signOff'],
+    // Version 14: one session, many people (one row each)
+    ['Session ID', 'sessionId'], ['Topic Source', 'topicSources'], ['Other Topic', 'topicOther'], ['Attendee No', 'attendeeNo'],
+    ['Attendees In Session', 'attendeeCount'], ['Trainee Signature', 'traineeSignature'], ['Training Check', 'trainingCheck']],
   // S11 Chemical Authorisation Record
   chemauth: [['Authorised Person', 'authorisedPerson'], ['Storage (Y/N)', 'authStorage'], ['Handling (Y/N)', 'authHandling'],
     ['Application (Y/N)', 'authApplication'], ['Disposal (Y/N)', 'authDisposal'], ["Supervisor's Signature", 'supervisorSignOff'],
@@ -2185,7 +2199,7 @@ function doPost(e) {
     var headers;
     var newCheckColumn = false;
     if (sheet.getLastRow() === 0) {
-      newCheckColumn = wanted.indexOf('Opening Check') !== -1 || wanted.indexOf(SPLIT_CHECK_HEADING) !== -1;
+      newCheckColumn = wanted.indexOf('Opening Check') !== -1 || wanted.indexOf(SPLIT_CHECK_HEADING) !== -1 || wanted.indexOf('Training Check') !== -1;
       sheet.appendRow(wanted);
       sheet.getRange(1, 1, 1, wanted.length).setFontWeight('bold');
       sheet.setFrozenRows(1);
@@ -2198,7 +2212,7 @@ function doPost(e) {
         sheet.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
         sheet.getRange(1, headers.length + 1, 1, missing.length).setFontWeight('bold');
         headers = headers.concat(missing);
-        newCheckColumn = missing.indexOf('Opening Check') !== -1 || missing.indexOf(SPLIT_CHECK_HEADING) !== -1;
+        newCheckColumn = missing.indexOf('Opening Check') !== -1 || missing.indexOf(SPLIT_CHECK_HEADING) !== -1 || missing.indexOf('Training Check') !== -1;
       }
     }
 
@@ -2218,7 +2232,7 @@ function doPost(e) {
       sheet.appendRow(row);
     });
     if (type === 'fuel' && newCheckColumn) { try { highlightOpeningCheck(sheet); } catch (hlErr) {} }
-    if (isIca30Type(type) && sheet.getLastRow() === 2) { try { ica30Highlight(sheet, type); } catch (icaErr) {} }
+    if ((isIca30Type(type) && sheet.getLastRow() === 2) || (type === 'training' && (newCheckColumn || sheet.getLastRow() === 2))) { try { ica30Highlight(sheet, type); } catch (icaErr) {} }
 
     // Full JSON backup (also used to spot duplicates)
     var fullSheet = ss.getSheetByName('FullRecords');
@@ -2732,7 +2746,7 @@ function doGet(e) {
       }
     }
 
-    if (params.ping && result && result.status === 'ok' && result.dedupe) { result.ica30 = true; result.visitorSignature = true; }
+    if (params.ping && result && result.status === 'ok' && result.dedupe) { result.ica30 = true; result.visitorSignature = true; result.trainingSessions = true; }
     var text = JSON.stringify(result);
     if (callback && /^[A-Za-z0-9_]+$/.test(callback)) {
       return ContentService.createTextOutput(callback + '(' + text + ')').setMimeType(ContentService.MimeType.JAVASCRIPT);
@@ -2757,7 +2771,7 @@ var ICA30_SHEETS = {
   ica30harvest: 'ICA-30 Harvest & Storage Register',
   ica30training: 'ICA-30 Picker Training Register'
 };
-var ICA30_CHECK = { growerdec: 'Declaration Check', ica30harvest: 'Register Check' };
+var ICA30_CHECK = { growerdec: 'Declaration Check', ica30harvest: 'Register Check', training: 'Training Check' };
 var ICA30_FIELDS = {
   // Grower Declaration (ICA-30 grower declaration, FM064 Rev 0) – one row per declaration / delivery docket
   growerdec: [['Docket Number', 'docketNo'], ['Authorised Signatory (Full Printed Name)', 'signatoryName'],
@@ -2781,7 +2795,7 @@ var ICA30_FIELDS = {
     ['Storage Location / Description', 'storageDescription'], ['Register Check', 'registerCheck']],
   // Picker Training Register – one row per employee per training
   ica30training: [['Session ID', 'sessionId'], ['Business Name', 'businessName'], ['Business IP No', 'businessIp'],
-    ['Training Date', 'trainingDate'], ['Training Type', 'trainingType'], ['Training Details', 'trainingDetails'],
+    ['Training Date', 'trainingDate'], ['Training Type', 'trainingType'], ['Topics Covered', 'topicList'], ['Other Topic', 'topicOther'], ['Training Details', 'trainingDetails'],
     ['Certification Controller (Trainer)', 'controllerName'], ['Certification Controller Signature', 'controllerSignature'],
     ['Attendee No', 'attendeeNo'], ['Attendees In Session', 'attendeeCount'], ['Employee Name', 'employeeName'], ['Employee Signature', 'employeeSignature']]
 };
@@ -2911,7 +2925,7 @@ function ica30Prepare(ss, type, data) {
   ['controllerSignature', 'visitorSignature'].forEach(function (k) {
     if (data[k]) data[k] = storeImage(data[k], k + '-' + (data.id || Date.now()) + '.jpg');
   });
-  if (type === 'ica30training') {
+  if (isTrainingSession(type)) {
     var people = data.attendees;
     if (typeof people === 'string') { try { people = JSON.parse(people); } catch (e) { people = []; } }
     if (!Array.isArray(people)) people = [];
@@ -2921,23 +2935,44 @@ function ica30Prepare(ss, type, data) {
     });
     data.attendees = people;
     data.attendeeCount = people.length;
-    if (!data.sessionId) data.sessionId = 'TS-' + (data.id || Date.now());
+    if (!data.sessionId) data.sessionId = (type === 'training' ? 'TR-' : 'TS-') + (data.id || Date.now());
   }
+  if (type === 'training' && !data.date) data.date = data.trainingDate;
 }
 
 /** Rows to write for one record: a training session gives one row per attendee (same Session ID). */
 function ica30RowsFor(type, data) {
-  if (type !== 'ica30training' || !Array.isArray(data.attendees) || !data.attendees.length) return [data];
+  if (!isTrainingSession(type) || !Array.isArray(data.attendees) || !data.attendees.length) return [data];
   var people = data.attendees;
   return people.map(function (p, i) {
     var row = {};
     Object.keys(data).forEach(function (k) { row[k] = data[k]; });
     row.attendeeNo = i + 1;
-    row.employeeName = String(p.name).trim();
-    row.employeeSignature = p.signature || '';
-    row.recordId = (data.recordId || ('KF-ICA30TRAINING-' + data.id)) + '-' + (i + 1);
+    row.recordId = (data.recordId || ('KF-' + String(type).toUpperCase() + '-' + data.id)) + '-' + (i + 1);
+    if (type === 'training') {
+      row.trainee = String(p.name).trim();
+      row.certificateNo = p.certNo || data.certificateNo || '';
+      row.traineeSignature = p.signature || '';
+      row.signOff = p.signOff || (row.trainee + ' – signed on phone');
+      row.trainingCheck = trainingCheck(row);
+    } else {
+      row.employeeName = String(p.name).trim();
+      row.employeeSignature = p.signature || '';
+    }
     return row;
   });
+}
+
+/** Training Register and ICA-30 Picker Training Register: one record per session, one Sheet row per person. */
+function isTrainingSession(type) { return type === 'training' || type === 'ica30training'; }
+
+/** 'OK' or the problems found for one Training Register row (orange when it does not start with OK). */
+function trainingCheck(row) {
+  var issues = [];
+  if (!row.traineeSignature) issues.push('No signature');
+  if (/chemical users course/i.test(String(row.topic || '')) && !String(row.certificateNo || '').trim()) issues.push('Chemical users course: certificate number missing');
+  if (row.expiry && row.date && String(row.expiry) < String(row.date)) issues.push('Expiry date is before the training date');
+  return issues.length ? issues.join('; ') : 'OK';
 }
 
 /** Orange highlight on the check column of an ICA-30 tab (re-applied safely). */

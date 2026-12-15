@@ -110,8 +110,8 @@ fuel.rows = [H,
 const bad = t.get({ action: 'lastmeter' });
 check('lastmeter needs the sync key', bad.status === 'error' && bad.code === 'key', bad);
 let lm = t.get({ action: 'lastmeter', token: TOK });
-check('lastmeter: newest diesel bowser record by saved time (92378), skipping petrol / jerry can / test', lm.status === 'ok' && lm.version === 13 && lm.diesel.closing === 92378 && lm.diesel.suspect === false && lm.diesel.by === 'James' && lm.diesel.date === '2026-12-03', lm);
-check('ping says lastMeter:true, version 13', t.get({ ping: '1' }).lastMeter === true && t.get({ ping: '1' }).version === 13);
+check('lastmeter: newest diesel bowser record by saved time (92378), skipping petrol / jerry can / test', lm.status === 'ok' && lm.version === 14 && lm.diesel.closing === 92378 && lm.diesel.suspect === false && lm.diesel.by === 'James' && lm.diesel.date === '2026-12-03', lm);
+check('ping says lastMeter:true, version 14', t.get({ ping: '1' }).lastMeter === true && t.get({ ping: '1' }).version === 14);
 
 // a newest record whose closing does not add up (914374 vs 91370) is flagged suspect, with the last good one
 const badRow = fuel.rows[2]; badRow[hc('Timestamp')] = '2026-12-05T00:00:00.000Z';
