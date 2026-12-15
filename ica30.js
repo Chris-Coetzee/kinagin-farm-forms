@@ -198,38 +198,11 @@
     KSig.clear($('gdSignature'));
   }
 
-  // ---- Picker Training Register: attendees ----
-  function addAttendee() {
-    const box = $('itAttendees');
-    const n = box.children.length + 1;
-    const div = document.createElement('div');
-    div.className = 'att-line';
-    const cid = 'itSig' + Date.now() + n;
-    div.innerHTML = '<div class="line-head"><span>Person ' + n + '</span><button type="button" class="secondary" data-remove>Remove</button></div>' +
-      '<div class="field"><label>Name</label><input type="text" class="att-name" list="peopleList" required></div>' +
-      '<div class="field sig-field"><label>Signature (this person signs)</label><canvas class="sig-pad" id="' + cid + '" width="600" height="180"></canvas>' +
-      '<button type="button" class="secondary sig-clear">Clear signature</button></div>';
-    box.appendChild(div);
-    const canvas = div.querySelector('canvas');
-    KSig.setup(canvas);
-    div.querySelector('.sig-clear').addEventListener('click', function () { KSig.clear(canvas); });
-    div.querySelector('[data-remove]').addEventListener('click', function () {
-      div.remove();
-      Array.prototype.forEach.call(box.children, function (d, i) { d.querySelector('.line-head span').textContent = 'Person ' + (i + 1); });
-      $('itAdd').textContent = box.children.length ? 'Add next person' : 'Add name';
-    });
-    $('itAdd').textContent = 'Add next person';
-    div.querySelector('.att-name').focus();
-  }
-  function collectAttendees() {
-    return Array.prototype.map.call($('itAttendees').children, function (d) {
-      const c = d.querySelector('canvas');
-      return { name: String(d.querySelector('.att-name').value || '').trim(), signed: KSig.has(c), canvas: c };
-    });
-  }
+  // ---- Picker Training Register: attendees and topics (shared with the Training Register, see training.js) ----
+  function addAttendee() { return Training.addAttendee('ica30training'); }
+  function collectAttendees() { return Training.collect('ica30training'); }
   function resetTraining() {
-    $('itAttendees').innerHTML = '';
-    $('itAdd').textContent = 'Add name';
+    Training.reset('ica30training');
     $('itSession').value = 'TS-' + ymdCompact() + '-' + shortId();
     KSig.clear($('itControllerSig'));
     if (pinSession) {
@@ -259,17 +232,8 @@
     }
     if (type === 'ica30training') {
       if (!KSig.has($('itControllerSig'))) return 'The Certification Controller must sign before saving.';
-      const people = collectAttendees();
-      if (!people.length) return 'Tap "Add name" and add at least one person.';
-      const seen = {};
-      for (let i = 0; i < people.length; i++) {
-        const p = people[i];
-        if (!p.name) return 'Person ' + (i + 1) + ': enter their name.';
-        if (!p.signed) return p.name + ' must sign before saving.';
-        const k = p.name.toLowerCase();
-        if (seen[k]) return p.name + ' is listed twice.';
-        seen[k] = true;
-      }
+      const problem = Training.check('ica30training');
+      if (problem) return problem;
     }
     if (type === 'visitor') {
       const phone = String(form.elements['phone'].value || '').trim();
@@ -294,8 +258,7 @@
     }
     if (type === 'ica30training') {
       record.controllerSignature = KSig.data($('itControllerSig'));
-      record.attendees = collectAttendees().map(function (p) { return { name: p.name, signature: KSig.data(p.canvas) }; });
-      record.attendeeCount = record.attendees.length;
+      Training.addFields('ica30training', record);
       record.date = record.trainingDate;
     }
     if (type === 'visitor') {
@@ -354,6 +317,7 @@
       '<h1>ICA-30 PICKER TRAINING REGISTER</h1>' +
       '<table><tr><th>Business name</th><td>' + esc(r.businessName) + '</td><th>IP No</th><td>' + esc(r.businessIp) + '</td></tr>' +
       '<tr><th>Training date</th><td>' + niceYmd(r.trainingDate) + '</td><th>Training type</th><td>' + esc(r.trainingType) + '</td></tr>' +
+      (r.topicList ? '<tr><th>Topics</th><td colspan="3">' + esc(r.topicList) + '</td></tr>' : '') +
       '<tr><th>Details</th><td colspan="3">' + esc(r.trainingDetails || '') + '</td></tr></table>' +
       '<table><tr><th>#</th><th>Employee name</th><th>Employee signature</th></tr>' +
       people.map(function (p, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + sigImg(p.signature) + '</td></tr>'; }).join('') + '</table>' +

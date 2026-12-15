@@ -24,13 +24,13 @@ Freshcare registers and logs (🔒 = needs an admin's name + PIN, see “PIN acc
 - Maintenance & Cleaning (including slashing / mowing by block) – open to everyone, no PIN (so workers can record slashing themselves)
 - 🔒 Corrective Actions
 - 🔒 Complaints (M4 complaint record; updates use the same complaint number)
-- 🔒 Training Register
+- 🔒 Training Register (a whole session at once: tick the people, tick the topics, everyone signs)
 - Bait Station Check and Pest Sighting (S19, open to everyone)
 - Visitor Sign-in (open to everyone)
 
 Postharvest chemicals (P24), water treatment (S13) and livestock records are not used on this farm (N/A), so they have no form.
 
-**Sign-offs.** Spray (applicator), Fertiliser (operator), Harvesting (recorder) and Training (trainee) end with a sign-off box. The person ticks “I confirm…”, and the record stores their name and the time on the phone, for example `Wayne – confirmed on phone 2026-12-02 07:15`. There is no drawn signature. Chemical Authorisation records the authorising admin the same way (`… – authorised on phone …`).
+**Sign-offs.** Spray (applicator), Fertiliser (operator) and Harvesting (recorder) end with a sign-off box. The person ticks “I confirm…”, and the record stores their name and the time on the phone, for example `Wayne – confirmed on phone 2026-12-02 07:15`. There is no drawn signature. Chemical Authorisation records the authorising admin the same way (`… – authorised on phone …`).
 
 ## Employee names
 The name dropdowns on every form (Applicator, Operator, Recorded by, Calibrated by, Done by, Responsible person, Verified by, Host, Record completed by, and the Picker / crew and Trainee suggestions) come from an **Employees** tab in the Sheet. There is one shared list for all of those fields.
@@ -106,6 +106,19 @@ The Service Schedule, the phones (the "Last known" line and the lower-reading qu
 - **Machinery Service:** pick the machine, the service type (its schedule rows, or Other), date, km/hours (required by meter), work done, parts, done by (required), cost, notes and an optional photo. Saved to the **Service Records** tab; it resets the Last Service of that schedule row (a new service type adds a row). Open to everyone, no PIN, like Maintenance & Cleaning.
 - **Report page → Services due:** a printable list of everything Overdue or Due soon (also `report.html?view=services`). Opened offline it uses the copy saved in that browser.
 - No emails are sent.
+
+## Training Register: one session, many people, every person signs (version 14)
+Manager / Locked forms → **Training Register** (admins only, like the other Freshcare registers). The old form took one trainee at a time with a tick-box sign-off.
+1. **Session**: date, trainer or provider (pick from the employee list or type a name), optional expiry date, "Competency checked on the job".
+2. **Topics** (tick as many as the session covered, plus an "Other topic" box). Every topic shows where it comes from:
+   - *Freshcare Food Safety & Quality Standard Edition 4.2*: basic food safety induction before starting work (M3.2); food safety instructions for health status / illness reporting, personal hygiene and hand washing, clothing / personal items / protective clothing / general behaviour (F10.1, F10.2); farm chemical users course AHCCHM307 and AHCCHM304 or equivalent (F4.3, Appendix A-F4); chemical storage, handling, application and disposal for authorised workers (F4.3); allergen identification and control, where allergens are identified (F7.1); Freshcare FSQ 4.2 training for the management representative (M3.1).
+   - *ICA-30 Hard Condition of Avocados (Part A)*: harvest (hard condition avocados) and inspection at harvest (the "Harvest" and "Inspection" ticks on the ICA-30 Training Register, 7.2.1 / Attachment 2); secure storage within 24 hours of harvest and staff duties and responsibilities (section 5 duties).
+   - *Other farm training* (not required by either standard): Biosecurity, Harvest and bin hygiene, Spray application and calibration, Machinery operation.
+3. **Who attended**: tick names from the Employees list (search box, "Tick all shown", "Clear ticks"), or tap **Add name (not on the list)** for a contractor or visitor. Each person gets a card with their own signature pad and an optional certificate number. Unsigned cards have an orange edge, and the summary line turns orange until everyone has signed. The session cannot be saved until every person has signed.
+4. **Sheet**: one row per person on the **Training Register** tab, all with the same *Session ID*, the topics (joined with ;), *Topic Source* (Freshcare / ICA-30 / Farm), *Other Topic*, trainer, expiry, the person's certificate number, *Trainee Sign-off* (name + phone time, as before), *Trainee Signature* (the drawn signature), *Attendee No* and *Attendees In Session*. **Training Check** is orange unless it says OK: no signature, a chemical users course with no certificate number, or an expiry date before the training date. New columns are added at the end of the existing tab, so older rows are untouched.
+5. The **ICA-30 Picker Training Register** uses the same tick list for people and shows the ICA-30 topics only. It saves them as *Topics Covered* / *Other Topic*. A session ticked with ICA-30 topics on the general Training Register stays on the Training Register tab; the ICA-30 register tab is only filled from the ICA-30 form.
+- Script version 14: after pasting the new script, redeploy as a new version. Nothing else to run, the tab and its new columns are made on the first session saved. Older phone apps keep working (one trainee per record).
+- Tests: `node tests/training.test.js` (script) and `node tests/training-form.test.js` (phone form, Playwright; screenshots in `/workspace/training-preview`).
 
 ## PIN access (Chemical Stock, Chemical Authorisation, Calibration, Corrective Actions, Complaints, Training)
 Field forms (Spray, Insect, Irrigation, Fertiliser, Harvesting, Diesel & Petrol) and Visitor Sign-in stay open to everyone. The registers marked 🔒 above show a 🔒 and need an authorised person's name and PIN to open and to submit.

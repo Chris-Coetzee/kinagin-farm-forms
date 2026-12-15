@@ -131,6 +131,22 @@
     .ica-line, .att-line { border: 1px solid #c9d3cc; border-radius: 10px; padding: 10px 12px 4px; margin: 0 0 12px; background: #fbfdfb; }
     .ica-line .line-head, .att-line .line-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 700; color: #2d6a4f; }
     .line-head button { width: auto; padding: 6px 10px; margin: 0; }
+    .pick-list { max-height: 220px; overflow: auto; border: 1px solid #c9d3cc; border-radius: 10px; padding: 6px 10px; background: #fbfdfb; margin-bottom: 8px; }
+    .pick-list .person-line, .topic-list .topic-line { margin: 6px 0; font-weight: 500; }
+    .people-filter { margin-bottom: 8px; }
+    .pick-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+    .pick-actions button { width: auto; padding: 6px 12px; margin: 0; }
+    .topic-list { border: 1px solid #c9d3cc; border-radius: 10px; padding: 6px 10px; background: #fbfdfb; }
+    .topic-group summary { font-weight: 700; color: #2d6a4f; margin: 6px 0; cursor: pointer; }
+    .topic-line { align-items: flex-start; }
+    .topic-line input { margin-top: 3px; }
+    .src-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 8px; background: #e6efe9; color: #2d6a4f; margin-left: 4px; white-space: nowrap; }
+    .src-badge.src-ica30 { background: #e3ecf7; color: #1f4e79; }
+    .src-badge.src-farm { background: #eee; color: #555; }
+    .att-line.unsigned { border-left: 5px solid #f0a040; }
+    .att-line .sig-status { font-weight: 600; margin-left: 6px; }
+    .att-summary { font-weight: 600; margin: 6px 0 10px; }
+    .att-summary.att-warn { color: #9a4d00; background: #fcd5a5; border-radius: 6px; padding: 4px 8px; }
   </style>
 </head>
 <body>
@@ -271,7 +287,7 @@
         </div>
         <div class="form-card" onclick="openForm('training')">
           <h2>Training Register</h2>
-          <p>Inductions, chemical training and expiry dates</p>
+          <p>Training sessions: tick the people and topics, everyone signs</p>
         </div>
       </div>
       <h3 class="home-heading" id="hubFuelHead">Fuel stock</h3>
@@ -379,7 +395,7 @@
     <div id="ica30training" class="form-view">
       <div class="success" id="ica30trainingSuccess">Training session saved. <button type="button" class="ghost" onclick="Ica30.printLast()">Print / PDF</button></div>
       <h2 style="margin-bottom:6px;">ICA-30 Picker Training Register</h2>
-      <p class="note" style="margin-bottom:12px;">Fill in the session once, then add each picker. Every picker signs on this phone.</p>
+      <p class="note" style="margin-bottom:12px;">Fill in the session once, then tick each picker (or add someone not on the list). Every picker signs on this phone.</p>
       <form onsubmit="return saveForm(event, 'ica30training')">
         <div class="row2">
           <div class="field"><label>Business name</label><input type="text" name="businessName" value="SETH INVESTMENT PTY LTD TRADING AS KINAGIN FARM" required></div>
@@ -390,12 +406,21 @@
           <div class="field"><label>Training date</label><input type="date" name="trainingDate" required></div>
           <div class="field"><label>Training type</label><select name="trainingType" required><option value="">Select</option><option>Induction (new picker)</option><option>Refresher</option><option>Other</option></select></div>
         </div>
-        <div class="field"><label>Training details (what was covered)</label><textarea name="trainingDetails"></textarea></div>
+        <h3 class="form-section">Training topics</h3>
+        <p class="note" style="margin-bottom:8px;">ICA-30 topics. Tick what was covered.</p>
+        <div class="topic-list" id="itTopics"></div>
+        <div class="field" style="margin-top:8px;"><label>Other topic (if not in the list)</label><input type="text" id="itTopicOther" placeholder="Type the topic"></div>
+        <div class="field"><label>Training details (what was covered)</label><textarea name="trainingDetails" id="itDetails"></textarea></div>
         <div class="field"><label>Certification Controller (trainer)</label><select name="controllerName" id="itController" class="people" required></select></div>
         <div class="field sig-field"><label>Certification Controller signature</label><canvas class="sig-pad" id="itControllerSig" width="600" height="180"></canvas><button type="button" class="secondary sig-clear" onclick="KSig.clear(document.getElementById('itControllerSig'))">Clear signature</button></div>
-        <h3 class="form-section">Attendees</h3>
+        <h3 class="form-section">Who attended</h3>
+        <p class="note" style="margin-bottom:8px;">Tick everyone who attended. Each person added gets their own signature box below, and the session cannot be saved until every person has signed.</p>
+        <input type="text" id="itPeopleFilter" class="people-filter" placeholder="Search names" autocomplete="off">
+        <div class="pick-list" id="itPeople"></div>
+        <div class="pick-actions"><button type="button" class="secondary" id="itSelectAll">Tick all shown</button><button type="button" class="secondary" id="itSelectNone">Clear ticks</button></div>
+        <div class="att-summary note" id="itSummary"></div>
         <div id="itAttendees"></div>
-        <button type="button" class="ghost" id="itAdd" onclick="Ica30.addAttendee()">Add name</button>
+        <button type="button" class="ghost" id="itAdd" onclick="Ica30.addAttendee()">Add name (not on the list)</button>
         <div class="field" style="margin-top:12px;"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select></div>
         <button type="submit">Save Training Session</button>
@@ -1408,32 +1433,34 @@
       </form>
     </div>
 
-    <!-- Training Register (FSQ5 3.14, 11.16-11.17) -->
+    <!-- Training Register (FSQ5 3.14, 11.16-11.17; Freshcare FSQ 4.2 M3.2). One session, many people, every person signs (one Sheet row each). -->
     <div id="training" class="form-view">
-      <div class="success" id="trainingSuccess">Training record saved.</div>
+      <div class="success" id="trainingSuccess">Training session saved.</div>
+      <h2 style="margin-bottom:6px;">Training Register</h2>
+      <p class="note" style="margin-bottom:12px;">Fill in the session once, tick who attended and what was covered. Every person signs on this phone.</p>
       <form onsubmit="return saveForm(event, 'training')">
+        <div class="field"><label>Session ID</label><input type="text" name="sessionId" id="trSession" readonly class="auto-filled"></div>
         <div class="field"><label>Date of training</label><input type="date" name="date" required></div>
-        <div class="field"><label>Trainee</label><input type="text" name="trainee" required list="peopleList" placeholder="Name"></div>
-        <div class="field"><label>Topic</label><input type="text" name="topic" required list="trainingTopics" placeholder="e.g. Food safety induction"></div>
-        <datalist id="trainingTopics">
-          <option value="Food safety and hygiene induction">
-          <option value="Biosecurity">
-          <option value="Allergen awareness">
-          <option value="Chemical handling (nationally recognised course)">
-          <option value="Harvest and bin hygiene">
-          <option value="Spray application and calibration">
-          <option value="Freshcare FSQ5 (management representative)">
-          <option value="Machinery operation">
-        </datalist>
-        <div class="field"><label>Trainer or training provider</label><input type="text" name="trainer" required></div>
-        <div class="field"><label>Expiry date (if the certificate expires)</label><input type="date" name="expiry" data-nodefault="1"></div>
-        <div class="field"><label>Certificate no. (optional)</label><input type="text" name="certificateNo"></div>
-        <div class="field"><label class="checkline"><input type="checkbox" name="competencyChecked" value="Yes"> Competency checked on the job</label></div>
-        <div class="field signoff-box" data-signer="trainee"><label class="checkline"><input type="checkbox" name="signOffConfirm" value="Yes" required> Trainee confirms they received this training</label><p class="note">Saved with the trainee's name and the time on this phone. This is the signature on the Freshcare record.</p></div>
-
-        <div class="field"><label>Notes</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Trainer or training provider</label><input type="text" name="trainer" required list="peopleList" placeholder="Name of trainer or provider"></div>
+        <h3 class="form-section">Training topics</h3>
+        <p class="note" style="margin-bottom:8px;">Freshcare topics are from the Freshcare Food Safety &amp; Quality Standard Edition 4.2; ICA-30 topics are from the ICA-30 procedure. Tick as many as the session covered. For the ICA-30 Training Register itself, use the ICA-30 Picker Training Register.</p>
+        <div class="topic-list" id="trTopics"></div>
+        <div class="field" style="margin-top:8px;"><label>Other topic (if not in the list)</label><input type="text" id="trTopicOther" placeholder="Type the topic"></div>
+        <div class="row2" style="margin-top:12px;">
+          <div class="field"><label>Expiry date (if the certificate expires)</label><input type="date" name="expiry" data-nodefault="1"></div>
+          <div class="field"><label class="checkline" style="margin-top:26px;"><input type="checkbox" name="competencyChecked" value="Yes"> Competency checked on the job</label></div>
+        </div>
+        <h3 class="form-section">Who attended</h3>
+        <p class="note" style="margin-bottom:8px;">Tick everyone who attended. Each person added gets their own signature box below, and the session cannot be saved until every person has signed.</p>
+        <input type="text" id="trPeopleFilter" class="people-filter" placeholder="Search names" autocomplete="off">
+        <div class="pick-list" id="trPeople"></div>
+        <div class="pick-actions"><button type="button" class="secondary" id="trSelectAll">Tick all shown</button><button type="button" class="secondary" id="trSelectNone">Clear ticks</button></div>
+        <div class="att-summary note" id="trSummary"></div>
+        <div id="trAttendees"></div>
+        <button type="button" class="ghost" id="trAdd" onclick="Training.addAttendee('training')">Add name (not on the list)</button>
+        <div class="field" style="margin-top:12px;"><label>Notes</label><textarea name="notes"></textarea></div>
         <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
-        <button type="submit">Save Training Record</button>
+        <button type="submit">Save Training Session</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
     </div>
@@ -2092,6 +2119,7 @@
       if (id === 'compost') compostEntryChanged();
       if (id === 'complaint') complaintNumberDefault();
       if (window.Ica30) Ica30.onOpen(id);
+      if (window.Training) Training.onOpen(id);
     }
 
     // ---- GB-10 helpers: sign-off, slashing blocks, release, compost, complaints ----
@@ -2923,6 +2951,7 @@
     // Questions that need a yes/no use confirm().
     function checkForm(type, form) {
       if (window.Ica30) { const icaProblem = Ica30.check(type, form); if (icaProblem) return icaProblem; }
+      if (type === 'training' && window.Training) { const trProblem = Training.check('training'); if (trProblem) return trProblem; }
       if (type === 'spray') {
         if (!selectedBlocks('sprayBlocks').length) return 'Select at least one block.';
         if (!document.getElementById('sprayCrop').value) return 'Select macadamia blocks or avocado blocks, not a mix.';
@@ -3121,6 +3150,12 @@
         return;
       }
       if (window.Ica30) Ica30.addFields(type, form, record);
+      if (type === 'training' && window.Training) {
+        Training.addFields('training', record);
+        record.date = record.date || localDateString();
+        record.topic = record.topicList;
+        record.trainee = record.attendees.map(function (a) { return a.name; }).join('; ');
+      }
       if (type === 'spray') {
         const products = collectSprayProducts();
         const ehd = computeEhd(record.date, products);
@@ -5107,8 +5142,12 @@
         setTimeout(function () { successEl.style.display = 'none'; }, (type === 'growerdec' || type === 'ica30training') ? 20000 : 4000);
       }
       if (window.Ica30) Ica30.afterSave(type, form);
+      if (type === 'training' && window.Training) Training.reset('training');
       if (form) {
         form.reset();
+        // The Session ID boxes are read-only and form.reset() empties them: give the next session a fresh one.
+        if (type === 'training' && window.Training && document.getElementById('trSession')) document.getElementById('trSession').value = Training.sessionId('TR');
+        if (type === 'ica30training' && window.Training && document.getElementById('itSession')) document.getElementById('itSession').value = Training.sessionId('TS');
         setDefaultDates(form);
         restoreCompletedBy(form);
         applyPinToForm(type);
@@ -5194,7 +5233,7 @@
           (r.litres ? 'Litres: ' + esc(r.litres) + '<br>' : '') +
           (r.completedBy ? 'Completed by: ' + esc(r.completedBy) + '<br>' : '') +
           (r.authName ? 'Unlocked by: ' + esc(r.authName) + '<br>' : '') +
-          (window.Ica30 ? Ica30.recordExtra(r) : '') +
+          (window.Ica30 ? Ica30.recordExtra(r) : '') + (window.Training ? Training.recordExtra(r) : '') +
           (r.syncStatus === 'rejected' ? '<div class="reject-note">Rejected: ' + esc(r.syncError || 'PIN check failed') + '<br>This record is still saved on this phone. Fix the Users tab in the Sheet, then tap Sync now.</div>' : '') +
           '<small style="color:#666;">Saved ' + esc(saved && !isNaN(saved) ? saved.toLocaleString() : '') + '</small>' +
           '</div>';
@@ -5375,5 +5414,6 @@
     }
   </script>
   <script src="ica30.js"></script>
+  <script src="training.js"></script>
 </body>
 </html>

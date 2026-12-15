@@ -663,13 +663,16 @@
       ],
       training: [
         col('Date', ['Date', 'date']),
+        col('Session', ['Session ID', 'sessionId']),
         col('Trainee', ['Trainee', 'trainee']),
         col('Topic', ['Topic', 'topic']),
+        col('Topic source', ['Topic Source', 'topicSources']),
         col('Trainer', ['Trainer / Provider', 'trainer']),
         col('Expiry', ['Expiry', 'expiry']),
         col('Certificate no.', ['Certificate No.', 'certificateNo']),
         col('Competency checked', ['Competency Checked', 'competencyChecked']),
         col('Trainee sign-off', ['Trainee Sign-off', 'signOff']),
+        col('Training check', ['Training Check', 'trainingCheck']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Authorised by', ['Authorised By', 'authName']),
         col('Notes', ['Notes', 'notes'])
@@ -1187,6 +1190,12 @@
         map['Trainee'] = g('trainee'); map['Topic'] = g('topic'); map['Trainer / Provider'] = g('trainer');
         map['Expiry'] = g('expiry'); map['Certificate No.'] = g('certificateNo');
         map['Competency Checked'] = g('competencyChecked');
+        map['Session ID'] = g('sessionId'); map['Topic Source'] = g('topicSources');
+        if (Array.isArray(d.attendees) && d.attendees.length) {
+          // A session saved on this phone but not yet in the Sheet: list everyone who signed.
+          map['Trainee'] = d.attendees.map(function (a) { return a.name; }).join('; ');
+          map['Trainee Sign-off'] = d.attendees.map(function (a) { return a.signOff || a.name; }).join('; ');
+        }
       } else if (type === 'visitor') {
         map['Visitor'] = g('visitorName'); map['Company'] = g('company'); map['Purpose'] = g('purpose');
         map['Time In'] = g('timeIn'); map['Time Out'] = g('timeOut');
