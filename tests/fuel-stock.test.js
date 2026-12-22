@@ -94,11 +94,11 @@ fuel.rows = [H,
 
 // ---- before the Fuel Stock tab exists ----
 let lm = t.get({ action: 'lastmeter', token: TOK });
-check('v11 lastmeter: petrol starts at the default meter reading 11 (old 1 Dec petrol row ignored)', lm.version === 14 && lm.petrol.closing === 11 && lm.petrol.fromStart === true && lm.petrol.date === '2026-12-14', lm.petrol);
+check('v11 lastmeter: petrol starts at the default meter reading 11 (old 1 Dec petrol row ignored)', lm.version === 15 && lm.petrol.closing === 11 && lm.petrol.fromStart === true && lm.petrol.date === '2026-12-14', lm.petrol);
 check('  diesel unchanged (93738), stock null before setup', lm.diesel.closing === 93738 && !lm.diesel.fromStart && lm.stock === null, lm);
 check('  meterStart sent to the phone', lm.meterStart.petrol.reading === 11 && lm.meterStart.petrol.date === '2026-12-14' && lm.meterStart.diesel.reading === null, lm.meterStart);
 const ping = t.get({ ping: '1' });
-check('ping: version 14, petrolMeter + fuelStock', ping.version === 14 && ping.petrolMeter === true && ping.fuelStock === true && ping.lastMeter === true, ping);
+check('ping: version 15, petrolMeter + fuelStock', ping.version === 15 && ping.petrolMeter === true && ping.fuelStock === true && ping.lastMeter === true, ping);
 
 // ---- set up ----
 const res = S.setupFuelStock(t.ss);

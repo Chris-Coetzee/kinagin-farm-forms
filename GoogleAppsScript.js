@@ -147,7 +147,7 @@
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 14;
+var SCRIPT_VERSION = 15;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -170,7 +170,8 @@ var SHEET_NAMES = {
   'process': 'Process Monitoring',
   'compost': 'Compost Treatment',
   'service': 'Service Records',
-  'fuelstock': 'Fuel Deliveries & Dips'
+  'fuelstock': 'Fuel Deliveries & Dips',
+  'prestart': 'Machinery Pre-starts'
 };
 
 // Forms that need an active admin's name + PIN. Keep in step with LOCKED_FORMS in index.html.
@@ -658,14 +659,16 @@ function updateScheduleFromRecord(ss, type, data) {
   var idKey = assetId.toLowerCase();
   var mine = table.rows.filter(function (r) { return String(r.assetId || '').toLowerCase() === idKey; });
   var serviceType = String(data.serviceType || '').trim() || 'General service';
+  // Version 15: a 'Fault repair' only fixes faults; it never resets a scheduled service or adds a schedule row.
+  var faultRepairOnly = type === 'service' && isFaultRepair(serviceType);
   var assetName = String(data.assetName || data.equipment || '');
 
   // Version 8: the reading goes to the Current Readings tab; recalcServiceSchedule copies the result across.
   var readingResult = applyFormReading(ss, assetId, km, hours, date, String(data.operator || data.doneBy || data.completedBy || ''));
 
-  var wantRow = type === 'service'
+  var wantRow = faultRepairOnly ? false : (type === 'service'
     ? !mine.some(function (r) { return String(r.serviceType || '').trim().toLowerCase() === serviceType.toLowerCase(); })
-    : !mine.length && readAssets(ss).some(function (a) { return a.id.toLowerCase() === idKey && a.trackService === 'Y'; });
+    : !mine.length && readAssets(ss).some(function (a) { return a.id.toLowerCase() === idKey && a.trackService === 'Y'; }));
   if (wantRow) {
     var fresh = headers.map(function (h) {
       if (h === 'Asset ID') return assetId;
@@ -682,7 +685,7 @@ function updateScheduleFromRecord(ss, type, data) {
   var updated = 0;
   mine.forEach(function (r) {
     var changed = !!(readingResult && readingResult.applied);   // the reading itself went to Current Readings
-    if (type === 'service' && String(r.serviceType || '').trim().toLowerCase() === serviceType.toLowerCase()) {
+    if (type === 'service' && !faultRepairOnly && String(r.serviceType || '').trim().toLowerCase() === serviceType.toLowerCase()) {
       var lastNo = svcDayNo(svcYmd(r.lastDate));
       if (lastNo === null || svcDayNo(date) >= lastNo) {
         setCell(sheet, r._row, headers, 'Last Service Date', date);
@@ -1459,7 +1462,7 @@ function cleanNumberText(v) {
 /** Odometer, engine hours and the bowser readings are numbers only (fuel and service records). */
 function cleanReadingFields(type, data) {
   var fields = type === 'fuel' ? ['odometer', 'engineHours', 'openingTotal', 'closingTotal', 'litres']
-    : (type === 'service' ? ['odometer', 'engineHours'] : (type === 'fuelstock' ? ['litres'] : []));
+    : ((type === 'service' || type === 'prestart') ? ['odometer', 'engineHours'] : (type === 'fuelstock' ? ['litres'] : []));
   var notes = [];
   fields.forEach(function (f) {
     if (data[f] === undefined) return;
@@ -2223,6 +2226,7 @@ function doPost(e) {
       try { data.openingCheck = sheetOpeningCheck(sheet, headers, data); } catch (chkErr) { data.openingCheck = ''; }
     }
     ica30Prepare(ss, type, data);
+    if (type === 'prestart') prestartPrepare(data);
     // Version 11: a picker training session writes one row per attendee; everything else one row.
     ica30RowsFor(type, data).forEach(function (rowData) {
       var valuesByHeader = buildValueMap(rowData, type);
@@ -2248,8 +2252,21 @@ function doPost(e) {
 
     // The record is already saved; a problem with the schedule must not make the phone resend it.
     var service = null;
-    if (type === 'fuel' || type === 'service') {
-      try { service = updateScheduleFromRecord(ss, type, data); } catch (svcErr) { service = { error: String(svcErr) }; }
+    if (type === 'prestart') {
+      try { ensurePrestartSheet(ss); highlightPrestart(ss.getSheetByName(PRESTART_SHEET)); } catch (psErr) {}
+      try { if (data.faultId) addFaultFromPrestart(ss, data); } catch (fErr) {}
+    }
+    var faultFix = null;
+    if (type === 'service') {
+      try { faultFix = fixFaultsFromService(ss, data); } catch (ffErr) { faultFix = { error: String(ffErr) }; }
+    }
+    // Version 15: a pre-start reading updates Current Readings like a fuel reading (never adds a schedule row by itself unless the asset tracks service).
+    if (type === 'fuel' || type === 'service' || type === 'prestart') {
+      if (type === 'prestart') {
+        try { service = { reading: applyFormReading(ss, String(data.assetId || '').trim(), svcNum(data.odometer), svcNum(data.engineHours), svcYmd(data.date) || todayYmd(), String(data.operator || data.completedBy || '')) }; } catch (svcErr) { service = { error: String(svcErr) }; }
+      } else {
+        try { service = updateScheduleFromRecord(ss, type, data); } catch (svcErr) { service = { error: String(svcErr) }; }
+      }
     }
     // Version 11: tank balances (the record is already saved; a problem here must not make the phone resend it).
     if (type === 'fuel' || type === 'fuelstock') {
@@ -2260,6 +2277,8 @@ function doPost(e) {
     }
     var reply = { status: 'ok', sheet: sheetName, id: data.id, version: SCRIPT_VERSION };
     if (service) reply.service = service;
+    if (faultFix) reply.faults = faultFix;
+    if (type === 'prestart' && data.faultId) reply.faultId = data.faultId;
     return jsonOut(reply);
   } catch (err) {
     return jsonOut({ status: 'error', message: err.toString() });
@@ -2494,8 +2513,10 @@ function getHeadersForType(type) {
       base = FUEL_MOVES_HEADERS.slice();
       break;
     case 'service':
-      base = ['Timestamp', 'Date', 'Asset ID', 'Asset', 'Service Type', 'Odometer (km)', 'Engine Hours', 'Work Done', 'Parts Used', 'Done By', 'Cost ($)', 'Photo', 'Notes'];
+      base = ['Timestamp', 'Date', 'Asset ID', 'Asset', 'Service Type', 'Odometer (km)', 'Engine Hours', 'Work Done', 'Parts Used', 'Done By', 'Cost ($)', 'Photo', 'Notes', 'Faults Fixed'];
       break;
+    case 'prestart':
+      return PRESTART_HEADERS.slice();
     case 'visitor':
       base = ['Timestamp', 'Date', 'Visitor', 'Company', 'Purpose', 'Time In', 'Time Out', 'Health Declaration', 'Hygiene Briefing', 'Host', 'Notes'];
       break;
@@ -2601,7 +2622,15 @@ function buildValueMap(data, type) {
       add({
         'Asset ID': d('assetId'), 'Asset': d('assetName'), 'Service Type': d('serviceType'),
         'Odometer (km)': d('odometer'), 'Engine Hours': d('engineHours'), 'Work Done': d('workDone'),
-        'Parts Used': d('parts'), 'Done By': d('doneBy'), 'Cost ($)': d('cost'), 'Photo': d('photo')
+        'Parts Used': d('parts'), 'Done By': d('doneBy'), 'Cost ($)': d('cost'), 'Photo': d('photo'),
+        'Faults Fixed': Array.isArray(data.fixedFaultIds) ? data.fixedFaultIds.join('; ') : d('fixedFaultIds')
+      });
+      break;
+    case 'prestart':
+      add({
+        'Asset ID': d('assetId'), 'Machine': d('assetName') || d('equipment'), 'Operator': d('operator'), 'Odometer (km)': d('odometer'),
+        'Engine Hours': d('engineHours'), 'Status': d('prestartStatus'), 'Fault Items': d('faultItems'), 'Fault Description': d('faultDescription'),
+        'Photo': d('photo'), 'Pre-start Check': d('prestartCheck')
       });
       break;
     case 'chemical':
@@ -2712,6 +2741,14 @@ function doGet(e) {
         result = { status: 'ok', version: SCRIPT_VERSION, diesel: lastDieselMeter(meterSs), petrol: lastMeterFor(meterSs, 'petrol'),
           meterStart: { diesel: meterStart(meterSs, 'diesel'), petrol: meterStart(meterSs, 'petrol') }, stock: stockForPhone(meterSs) };
       }
+    } else if (params.action === 'faults') {
+      var badFaultKey = keyProblem(params.token);
+      if (badFaultKey) {
+        result = badFaultKey;
+      } else {
+        var faultData = faultsForPhone(SpreadsheetApp.getActiveSpreadsheet());
+        result = { status: 'ok', version: SCRIPT_VERSION, today: todayYmd(), faults: faultData.faults, fixedIds: faultData.fixedIds };
+      }
     } else if (params.action === 'chemicals') {
       var badChemKey = keyProblem(params.token);
       if (badChemKey) {
@@ -2746,7 +2783,7 @@ function doGet(e) {
       }
     }
 
-    if (params.ping && result && result.status === 'ok' && result.dedupe) { result.ica30 = true; result.visitorSignature = true; result.trainingSessions = true; }
+    if (params.ping && result && result.status === 'ok' && result.dedupe) { result.ica30 = true; result.visitorSignature = true; result.trainingSessions = true; result.prestart = true; result.faults = true; }
     var text = JSON.stringify(result);
     if (callback && /^[A-Za-z0-9_]+$/.test(callback)) {
       return ContentService.createTextOutput(callback + '(' + text + ')').setMimeType(ContentService.MimeType.JAVASCRIPT);
@@ -3035,4 +3072,189 @@ function ica30Get(params) {
     return { status: 'ok', version: SCRIPT_VERSION, lots: list.slice(0, 200) };
   }
   return null; // ?type= reads carry on as normal once access is confirmed
+}
+
+// ---- Version 15 (Dec 2026): Machinery Pre-start and machinery faults ----
+// A pre-start check is saved on 'Machinery Pre-starts' (one row per check). If any checklist item was marked Fault,
+// one row is also added to 'Machinery Faults' (Status Open, orange). A Machinery Service record that ticks
+// "Fixed in this service" marks those faults Fixed and clears the orange. Both tabs are made on the first save / read,
+// so nothing has to be run from the menu.
+var PRESTART_SHEET = 'Machinery Pre-starts';
+var FAULTS_SHEET = 'Machinery Faults';
+var PRESTART_HEADERS = ['Timestamp', 'Date', 'Asset ID', 'Machine', 'Operator', 'Odometer (km)', 'Engine Hours', 'Status',
+  'Fault Items', 'Fault Description', 'Photo', 'Pre-start Check'].concat(COMMON_TAIL);
+var FAULT_HEADERS = ['Fault ID', 'Status', 'Severity', 'Reported Date', 'Asset ID', 'Machine', 'Reported By', 'Fault Items',
+  'Fault Description', 'Photo', 'Fixed Date', 'Fixed By', 'Repair Notes', 'Service Record ID', 'Pre-start Record ID'];
+var PRESTART_ITEMS = [
+  ['oil', 'Oil & coolant levels'], ['leaks', 'Fuel & hydraulic leaks'], ['tyres', 'Tyres, tracks & wheels'],
+  ['brakes', 'Brakes & steering'], ['lights', 'Lights, beacons & horn'], ['guards', 'Guards, PTO & seatbelt'],
+  ['attachments', 'Attachments & hitches'], ['extinguisher', 'Fire extinguisher']
+];
+var FAULT_REPAIR_TYPE = 'Fault repair';
+
+function isFaultRepair(serviceType) {
+  return /^fault\s*repair$/i.test(String(serviceType || '').trim());
+}
+
+function prestartFaultItems(data) {
+  var items = [];
+  if (data && data.checks && typeof data.checks === 'object') {
+    PRESTART_ITEMS.forEach(function (it) {
+      if (/^fault$/i.test(String(data.checks[it[0]] || '').trim())) items.push(it[1]);
+    });
+    return items;
+  }
+  return String((data && data.faultItems) || '').split(';').map(function (s) { return s.trim(); }).filter(String);
+}
+
+/** Works out Status ('Safe to use' / 'Minor fault' / 'Tagged out'), the Pre-start Check text and the fault, on the server. */
+function prestartPrepare(data) {
+  var items = prestartFaultItems(data);
+  data.faultItems = items.join('; ');
+  var tagged = /tagged|unsafe/i.test(String(data.operatingStatus || data.prestartStatus || ''));
+  if (!items.length) {
+    data.prestartStatus = 'Safe to use';
+    data.faultDescription = '';
+    data.prestartCheck = 'OK';
+    data.faultId = '';
+    return;
+  }
+  data.prestartStatus = tagged ? 'Tagged out' : 'Minor fault';
+  data.prestartCheck = (tagged ? 'TAGGED OUT' : 'Fault') + ': ' + items.join('; ') +
+    (String(data.faultDescription || '').trim() ? ' – ' + String(data.faultDescription).trim() : '');
+  var id = String(data.faultId || '').trim();
+  if (!/^FLT-\d{8}-[0-9A-Z]{5,8}$/.test(id)) {
+    var ymd = (svcYmd(data.date) || todayYmd()).replace(/-/g, '');
+    id = 'FLT-' + ymd + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 5).toUpperCase();
+  }
+  data.faultId = id;
+}
+
+function ensurePrestartSheet(ss) { return ensureHeadedSheet(ss, PRESTART_SHEET, PRESTART_HEADERS); }
+function ensureFaultsSheet(ss) {
+  var sheet = ensureHeadedSheet(ss, FAULTS_SHEET, FAULT_HEADERS);
+  try { highlightFaults(sheet); } catch (e) {}
+  return sheet;
+}
+
+function faultColLetter(c) {
+  var letter = '';
+  for (var n = c; n > 0; n = Math.floor((n - 1) / 26)) letter = String.fromCharCode(65 + ((n - 1) % 26)) + letter;
+  return letter;
+}
+
+/** Orange on every Open fault row (whole row). Fixed rows no longer match, so the orange clears by itself. */
+function highlightFaults(sheet) {
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  var c = headers.indexOf('Status') + 1;
+  if (!c) return false;
+  var letter = faultColLetter(c);
+  var kept = (sheet.getConditionalFormatRules() || []).filter(function (r) {
+    try { return r.getBooleanCondition().getCriteriaValues().join('').indexOf('kinaginfaultopen') === -1; } catch (e) { return true; }
+  });
+  kept.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=AND(N("kinaginfaultopen")=0,$' + letter + '2="Open")')
+    .setBackground('#fcd5a5').setFontColor('#7a3b00')
+    .setRanges([sheet.getRange(2, 1, Math.max(sheet.getMaxRows() - 1, 1), headers.length)])
+    .build());
+  sheet.setConditionalFormatRules(kept);
+  return true;
+}
+
+/** Orange on the Pre-start Check cell when the check found a fault or a tag-out. */
+function highlightPrestart(sheet) {
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  var c = headers.indexOf('Pre-start Check') + 1;
+  if (!c) return false;
+  var letter = faultColLetter(c);
+  var kept = (sheet.getConditionalFormatRules() || []).filter(function (r) {
+    try { return r.getBooleanCondition().getCriteriaValues().join('').indexOf('kinaginprestartcheck') === -1; } catch (e) { return true; }
+  });
+  kept.push(SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=AND(N("kinaginprestartcheck")=0,LEN($' + letter + '2)>0,LEFT($' + letter + '2,2)<>"OK")')
+    .setBackground('#fcd5a5').setFontColor('#7a3b00').setBold(true)
+    .setRanges([sheet.getRange(2, c, Math.max(sheet.getMaxRows() - 1, 1), 1)])
+    .build());
+  sheet.setConditionalFormatRules(kept);
+  return true;
+}
+
+function faultRowObject(headers, row, tz) {
+  var obj = {};
+  headers.forEach(function (h, i) { obj[h] = formatCell(row[i], h, tz); });
+  return obj;
+}
+
+/** Adds the fault of a pre-start to Machinery Faults (once per Fault ID). */
+function addFaultFromPrestart(ss, data) {
+  if (!data.faultId) return null;
+  var sheet = ensureFaultsSheet(ss);
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  if (sheet.getLastRow() > 1) {
+    var ids = sheet.getRange(2, headers.indexOf('Fault ID') + 1, sheet.getLastRow() - 1, 1).getValues();
+    if (ids.some(function (r) { return String(r[0]).trim() === data.faultId; })) return { faultId: data.faultId, duplicate: true };
+  }
+  var values = {
+    'Fault ID': data.faultId, 'Status': 'Open', 'Severity': data.prestartStatus === 'Tagged out' ? 'Tagged out' : 'Minor fault',
+    'Reported Date': svcYmd(data.date) || todayYmd(), 'Asset ID': data.assetId || '', 'Machine': data.assetName || data.equipment || '',
+    'Reported By': data.operator || data.completedBy || '', 'Fault Items': data.faultItems || '', 'Fault Description': data.faultDescription || '',
+    'Photo': data.photo || '', 'Pre-start Record ID': data.recordId || (data.id ? 'KF-PRESTART-' + data.id : '')
+  };
+  sheet.appendRow(headers.map(function (h) { return cellSafe(values[h] !== undefined ? values[h] : ''); }));
+  return { faultId: data.faultId, added: true };
+}
+
+/** Marks the ticked faults of a Machinery Service record as Fixed. Unticked faults stay Open. */
+function fixFaultsFromService(ss, data) {
+  var ids = data.fixedFaultIds;
+  if (typeof ids === 'string') ids = ids.split(/[;,]/);
+  if (!Array.isArray(ids)) return { fixed: 0 };
+  ids = ids.map(function (x) { return String(x || '').trim(); }).filter(String);
+  if (!ids.length) return { fixed: 0 };
+  var sheet = ensureFaultsSheet(ss);
+  if (sheet.getLastRow() < 2) return { fixed: 0, missing: ids };
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) { return String(h); });
+  var col = function (h) { return headers.indexOf(h) + 1; };
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
+  var assetKey = String(data.assetId || '').trim().toLowerCase();
+  var fixed = [], skipped = [];
+  values.forEach(function (row, i) {
+    var id = String(row[col('Fault ID') - 1]).trim();
+    if (ids.indexOf(id) === -1) return;
+    var rowAsset = String(row[col('Asset ID') - 1]).trim().toLowerCase();
+    if (assetKey && rowAsset && rowAsset !== assetKey) { skipped.push(id); return; }
+    if (String(row[col('Status') - 1]).trim() === 'Fixed') { skipped.push(id); return; }
+    var rowNo = i + 2;
+    setCell(sheet, rowNo, headers, 'Status', 'Fixed');
+    setCell(sheet, rowNo, headers, 'Fixed Date', svcYmd(data.date) || todayYmd());
+    setCell(sheet, rowNo, headers, 'Fixed By', data.doneBy || data.completedBy || '');
+    setCell(sheet, rowNo, headers, 'Repair Notes', data.workDone || '');
+    setCell(sheet, rowNo, headers, 'Service Record ID', data.recordId || (data.id ? 'KF-SERVICE-' + data.id : ''));
+    fixed.push(id);
+  });
+  var missing = ids.filter(function (id) { return fixed.indexOf(id) === -1 && skipped.indexOf(id) === -1; });
+  return { fixed: fixed.length, fixedIds: fixed, missing: missing, skipped: skipped };
+}
+
+/** GET ?action=faults: every Open fault (plus the ids of Fixed ones, so phones can drop faults fixed elsewhere). */
+function faultsForPhone(ss) {
+  var open = [], fixed = [];
+  var sheet = ensureFaultsSheet(ss);
+  if (sheet.getLastRow() < 2) return { faults: open, fixedIds: fixed };
+  var values = sheet.getDataRange().getValues();
+  var headers = values[0].map(function (h) { return String(h); });
+  var tz = Session.getScriptTimeZone();
+  values.slice(1).forEach(function (row) {
+    var o = faultRowObject(headers, row, tz);
+    var id = String(o['Fault ID'] || '').trim();
+    if (!id) return;
+    var status = String(o['Status'] || '').trim();
+    if (/^fixed$/i.test(status)) { fixed.push(id); return; }
+    open.push({
+      faultId: id, status: status || 'Open', severity: String(o['Severity'] || ''), reportedDate: svcYmd(o['Reported Date']) || String(o['Reported Date'] || ''),
+      assetId: String(o['Asset ID'] || ''), machine: String(o['Machine'] || ''), reportedBy: String(o['Reported By'] || ''),
+      faultItems: String(o['Fault Items'] || ''), description: String(o['Fault Description'] || ''), photo: String(o['Photo'] || '')
+    });
+  });
+  return { faults: open, fixedIds: fixed };
 }

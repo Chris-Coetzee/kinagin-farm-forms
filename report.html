@@ -386,6 +386,7 @@
         <button type="button" class="secondary" id="printBtn">Print report</button>
         <button type="button" class="ghost" id="csvBtn">Export CSV</button>
         <button type="button" class="secondary" id="servicesDueBtn">Services due</button>
+        <button type="button" class="secondary" id="openFaultsBtn">Open machinery faults</button>
       </div>
     </div>
 
@@ -404,7 +405,7 @@
   (function (global) {
     var BUSINESS_NAME = 'Seth Investment Pty Ltd – Kinagin Farm';
     var STORE_KEY = 'kinaginRecords';
-    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'fuelstock', 'compost', 'packing', 'process', 'chemical', 'chemauth', 'calibration', 'maintenance', 'service', 'bait', 'pestsighting', 'car', 'complaint', 'training', 'visitor'];
+    var FORM_ORDER = ['spray', 'insect', 'irrigation', 'fertigation', 'harvest', 'fuel', 'fuelstock', 'compost', 'packing', 'process', 'chemical', 'chemauth', 'calibration', 'maintenance', 'service', 'prestart', 'bait', 'pestsighting', 'car', 'complaint', 'training', 'visitor'];
     var TITLES = {
       spray: 'Spray Records',
       insect: 'Insect Reports',
@@ -417,6 +418,7 @@
       calibration: 'Calibration',
       maintenance: 'Maintenance & Cleaning',
       service: 'Machinery Service',
+      prestart: 'Machinery Pre-start',
       car: 'Corrective Actions',
       training: 'Training Register',
       visitor: 'Visitor Sign-in',
@@ -432,7 +434,7 @@
       spray: 'Spray Records', insect: 'Insect Reports', irrigation: 'Irrigation',
       fertigation: 'Fertigation', harvest: 'Harvesting', fuel: 'Diesel & Petrol', fuelstock: 'Fuel Deliveries & Dips',
       chemical: 'Chemical Stock', calibration: 'Calibration',
-      maintenance: 'Maintenance & Cleaning', service: 'Service Records', car: 'Corrective Actions',
+      maintenance: 'Maintenance & Cleaning', service: 'Service Records', prestart: 'Machinery Pre-starts', car: 'Corrective Actions',
       training: 'Training Register', visitor: 'Visitor Log',
       chemauth: 'Chemical Authorisation', bait: 'Bait Stations', pestsighting: 'Pest Sightings',
       complaint: 'Complaints', packing: 'Packing Record', process: 'Process Monitoring', compost: 'Compost Treatment'
@@ -637,6 +639,22 @@
         col('Parts used', ['Parts Used', 'parts']),
         col('Done by', ['Done By', 'doneBy']),
         col('Cost ($)', ['Cost ($)', 'cost'], true),
+        col('Faults fixed', ['Faults Fixed', 'faultsFixed']),
+        col('Completed by', ['Completed By', 'completedBy']),
+        col('Notes', ['Notes', 'notes']),
+        col('Photo', ['Photo', 'photo'])
+      ],
+      prestart: [
+        col('Date', ['Date', 'date']),
+        col('Machine', ['Machine', 'assetName']),
+        col('Asset ID', ['Asset ID', 'assetId']),
+        col('Operator', ['Operator', 'operator']),
+        col('Odometer (km)', ['Odometer (km)', 'odometer'], true),
+        col('Engine hours', ['Engine Hours', 'engineHours'], true),
+        col('Status', ['Status', 'prestartStatus']),
+        col('Fault items', ['Fault Items', 'faultItems']),
+        col('Fault description', ['Fault Description', 'faultDescription']),
+        col('Pre-start check', ['Pre-start Check', 'prestartCheck']),
         col('Completed by', ['Completed By', 'completedBy']),
         col('Notes', ['Notes', 'notes']),
         col('Photo', ['Photo', 'photo'])
@@ -1161,7 +1179,7 @@
       } else if (type === 'service') {
         map['Asset ID'] = g('assetId'); map['Asset'] = g('assetName'); map['Service Type'] = g('serviceType');
         map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours'); map['Work Done'] = g('workDone');
-        map['Parts Used'] = g('parts'); map['Done By'] = g('doneBy'); map['Cost ($)'] = g('cost'); map['Photo'] = g('photo');
+        map['Parts Used'] = g('parts'); map['Done By'] = g('doneBy'); map['Cost ($)'] = g('cost'); map['Photo'] = g('photo'); map['Faults Fixed'] = Array.isArray(rec.fixedFaultIds) ? rec.fixedFaultIds.join('; ') : g('faultsFixed');
       } else if (type === 'chemical') {
         map['Movement'] = g('movement'); map['Product'] = g('product'); map['APVMA No.'] = g('apvma');
         map['Batch'] = g('batch'); map['Expiry'] = g('expiry'); map['Quantity'] = g('quantity');
@@ -1196,6 +1214,10 @@
           map['Trainee'] = d.attendees.map(function (a) { return a.name; }).join('; ');
           map['Trainee Sign-off'] = d.attendees.map(function (a) { return a.signOff || a.name; }).join('; ');
         }
+      } else if (type === 'prestart') {
+        map['Asset ID'] = g('assetId'); map['Machine'] = g('assetName'); map['Operator'] = g('operator');
+        map['Odometer (km)'] = g('odometer'); map['Engine Hours'] = g('engineHours'); map['Status'] = g('prestartStatus');
+        map['Fault Items'] = g('faultItems'); map['Fault Description'] = g('faultDescription'); map['Photo'] = g('photo');
       } else if (type === 'visitor') {
         map['Visitor'] = g('visitorName'); map['Company'] = g('company'); map['Purpose'] = g('purpose');
         map['Time In'] = g('timeIn'); map['Time Out'] = g('timeOut');
@@ -1982,6 +2004,98 @@
       }).catch(function () { fallback('No reply from the Google Sheet.'); });
     }
 
+
+    // ---- Version 15: Open machinery faults (Machinery Faults tab, ?action=faults) ----
+    var FAULTS_REPORT_KEY = 'kinaginFaults';
+
+    function faultsUrl(base) {
+      var join = base.indexOf('?') === -1 ? '?' : '&';
+      var token = getSyncToken();
+      return base + join + 'action=faults' + (token ? '&token=' + encodeURIComponent(token) : '');
+    }
+
+    function cachedFaults() {
+      try { return JSON.parse(localStorage.getItem(FAULTS_REPORT_KEY) || 'null'); } catch (e) { return null; }
+    }
+
+    // Faults from pre-starts saved on this phone that have not reached the Sheet list, minus faults fixed on this phone.
+    function localOpenFaults(sheetFaults, fixedIds) {
+      var known = {}, fixed = {};
+      (sheetFaults || []).forEach(function (f) { known[f.faultId] = true; });
+      (fixedIds || []).forEach(function (id) { fixed[id] = true; });
+      var local = loadLocalRecords();
+      local.forEach(function (r) {
+        if (r.type === 'service' && r.syncStatus !== 'rejected') (Array.isArray(r.fixedFaultIds) ? r.fixedFaultIds : []).forEach(function (id) { fixed[id] = true; });
+      });
+      var extra = [];
+      local.forEach(function (r) {
+        if (r.type !== 'prestart' || !r.faultId || known[r.faultId] || fixed[r.faultId] || r.syncStatus === 'rejected') return;
+        known[r.faultId] = true;
+        extra.push({ faultId: r.faultId, severity: r.prestartStatus === 'Tagged out' ? 'Tagged out' : 'Minor fault', reportedDate: r.date || '',
+          assetId: r.assetId || '', machine: r.assetName || '', reportedBy: r.operator || r.completedBy || '', faultItems: r.faultItems || '', description: r.faultDescription || '', local: true });
+      });
+      var open = (sheetFaults || []).filter(function (f) { return !fixed[f.faultId]; });
+      return open.concat(extra).sort(function (a, b) { return String(a.machine).localeCompare(String(b.machine)) || String(a.reportedDate).localeCompare(String(b.reportedDate)); });
+    }
+
+    function openFaultsHtml(faults, sourceText) {
+      var tagged = faults.filter(function (f) { return /tagged/i.test(String(f.severity || '')); }).length;
+      var html = '<div class="report-head">';
+      html += '<p class="business">' + esc(BUSINESS_NAME) + '</p>';
+      html += '<h2>Open machinery faults</h2>';
+      html += '<p class="filter-summary">Faults reported on Machinery Pre-start checks that have not been fixed yet. Fix them with the Machinery Service form (tick "Fixed in this service"). Source: ' + esc(sourceText) + '</p>';
+      html += '<p class="printed-on">Date printed: ' + esc(niceDateTime(new Date())) + '</p>';
+      html += '<p class="report-counts">' + faults.length + ' open fault' + (faults.length === 1 ? '' : 's') + ' · ' + tagged + ' tagged out</p>';
+      html += '</div>';
+      if (!faults.length) {
+        html += '<p>No open machinery faults.</p>';
+        return html;
+      }
+      html += '<section class="form-section open-faults"><div class="table-wrap"><table><thead><tr>' +
+        '<th>Fault ID</th><th>Vehicle / machine</th><th>ID</th><th>Severity</th><th>Date reported</th><th>Reported by</th><th>Fault items</th><th>Description</th><th>Fixed (sign / date)</th></tr></thead><tbody>';
+      faults.forEach(function (f) {
+        var isTagged = /tagged/i.test(String(f.severity || ''));
+        html += '<tr class="fault-open" style="background:#fcd5a5;"><td class="nowrap">' + esc(f.faultId) + '</td>' +
+          '<td>' + esc(f.machine || '') + (f.local ? ' <small>(saved on this phone)</small>' : '') + '</td><td class="nowrap">' + esc(f.assetId || '') + '</td>' +
+          '<td class="nowrap">' + (isTagged ? '<span class="status svc-overdue">TAGGED OUT</span>' : '<span class="status svc-soon">Minor fault</span>') + '</td>' +
+          '<td class="nowrap">' + esc(f.reportedDate ? SVC.niceDate(SVC.ymd(f.reportedDate)) : '') + '</td><td>' + esc(f.reportedBy || '') + '</td>' +
+          '<td>' + esc(f.faultItems || '') + '</td><td>' + esc(f.description || '') + '</td><td style="min-width:70px"></td></tr>';
+      });
+      html += '</tbody></table></div></section>';
+      return html;
+    }
+
+    function showOpenFaults(faults, sourceText, kind) {
+      state.view = 'faults';
+      var banner = document.getElementById('sourceBanner');
+      banner.className = 'source-banner show no-print ' + (kind || 'sheet');
+      banner.textContent = 'Showing open machinery faults from: ' + sourceText;
+      setPrintOrientation(true);
+      document.getElementById('reportArea').innerHTML = openFaultsHtml(faults, sourceText);
+    }
+
+    function loadOpenFaults() {
+      saveUrl();
+      var url = getSyncUrl();
+      var cached = cachedFaults();
+      function fallback(message) {
+        var sheetFaults = cached && Array.isArray(cached.faults) ? cached.faults : [];
+        showOpenFaults(localOpenFaults(sheetFaults, cached && cached.fixedIds), 'the copy saved on this phone' + (cached && cached.fetchedAt ? ' (' + niceDateTime(new Date(cached.fetchedAt)) + ')' : '') + '. ' + message, 'local');
+      }
+      if (!url) { fallback('No Web App URL is set.'); return Promise.resolve(); }
+      setLoading('Loading open machinery faults from the Google Sheet…');
+      return jsonp(faultsUrl(url), 20000).then(function (data) {
+        if (data && data.status === 'ok' && Array.isArray(data.faults)) {
+          try { localStorage.setItem(FAULTS_REPORT_KEY, JSON.stringify({ url: url, faults: data.faults, fixedIds: data.fixedIds || [], fetchedAt: Date.now() })); } catch (e) {}
+          showOpenFaults(localOpenFaults(data.faults, data.fixedIds), 'Google Sheet (Machinery Faults tab)', 'sheet');
+        } else if (data && (data.code === 'key' || data.code === 'nokey')) {
+          fallback(data.message + ' Enter the farm sync key above and try again.');
+        } else {
+          fallback('The Google Sheet did not send the fault list. Redeploy the Apps Script (version 15 or later).');
+        }
+      }).catch(function () { fallback('No reply from the Google Sheet.'); });
+    }
+
     function exportCsv() {
       if (!state.loaded) {
         alert('Load records first.');
@@ -2044,6 +2158,7 @@
       document.getElementById('useFarmDefaultBtn').addEventListener('click', function () { useFarmDefault(); });
       document.getElementById('loadBtn').addEventListener('click', function () { state.view = 'records'; loadRecords(); });
       document.getElementById('servicesDueBtn').addEventListener('click', function () { loadServicesDue(); });
+      document.getElementById('openFaultsBtn').addEventListener('click', function () { loadOpenFaults(); });
       document.getElementById('printBtn').addEventListener('click', function () {
         if (state.view === 'services') { window.print(); return; }
         if (!state.loaded) {
@@ -2118,6 +2233,8 @@
       fullImageSrc: fullImageSrc,
       rowHasPhoto: rowHasPhoto,
       insectReportHtml: insectReportHtml,
+      openFaultsHtml: openFaultsHtml,
+      loadOpenFaults: loadOpenFaults,
       servicesDueHtml: servicesDueHtml,
       loadServicesDue: loadServicesDue,
       getState: function () { return state; },
@@ -2138,6 +2255,10 @@
       // report.html?view=services opens straight on Services due
       if (/[?&]view=services\b/.test(location.search)) {
         window.kinaginFarmConfigReady.then(function () { loadServicesDue(); });
+      }
+      // report.html?view=faults opens straight on Open machinery faults
+      if (/[?&]view=faults\b/.test(location.search)) {
+        window.kinaginFarmConfigReady.then(function () { loadOpenFaults(); });
       }
     }
   })(typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));

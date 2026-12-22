@@ -22,8 +22,8 @@ const h = (name, pin) => t.sandbox.hashPin(salt, name, pin);
 const base = { token: 'secret-1', business: 'Seth', formVersion: 'x', savedOnPhone: 'now' };
 const admin = { authName: 'Chris Coetzee', authHash: h('Chris Coetzee', '1111') };
 
-check('script version 14', t.sandbox.SCRIPT_VERSION === 14);
-check('ping says trainingSessions:true (version 14)', t.get({ ping: '1' }).trainingSessions === true && t.get({ ping: '1' }).version === 14);
+check('script version 15', t.sandbox.SCRIPT_VERSION === 15);
+check('ping says trainingSessions:true (version 15)', t.get({ ping: '1' }).trainingSessions === true && t.get({ ping: '1' }).version === 15);
 
 // An old single-trainee record from an older phone app is written exactly as before
 let r = t.post(Object.assign({}, base, admin, { type: 'training', id: 1, date: '2026-12-01', trainee: 'Wayne', topic: 'Biosecurity', trainer: 'Chris', expiry: '', certificateNo: '', competencyChecked: 'Yes', signOff: 'Wayne – confirmed on phone 2026-12-01 08:00' }));

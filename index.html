@@ -34,6 +34,27 @@
     .product-targets label, .checkline { font-weight: 500; display: flex; align-items: center; gap: 8px; margin: 3px 0; }
     .product-targets input, .checkline input { width: auto; }
     .note { color: #666; font-size: 13px; margin: 6px 0 0; }
+    .ps-checklist { border: 1px solid #c9d3cc; border-radius: 10px; overflow: hidden; }
+    .ps-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #e3e9e4; background: #fff; }
+    .ps-row:last-child { border-bottom: none; }
+    .ps-row.ps-missing { background: #fcd5a5; }
+    .ps-label { flex: 1; font-size: 15px; }
+    .ps-btns { display: flex; gap: 4px; }
+    .ps-btn { margin: 0; padding: 8px 10px; min-width: 48px; font-size: 14px; border: 1px solid #9fb3a4; border-radius: 8px; background: #f4f7f4; color: #234; }
+    .ps-btn.on.ps-ok { background: #2d6a4f; border-color: #2d6a4f; color: #fff; font-weight: 700; }
+    .ps-btn.on.ps-fault { background: #c0392b; border-color: #c0392b; color: #fff; font-weight: 700; }
+    .ps-btn.on.ps-na { background: #6c757d; border-color: #6c757d; color: #fff; font-weight: 700; }
+    .ps-status { display: block; padding: 10px; border: 1px solid #c9d3cc; border-radius: 8px; margin-bottom: 6px; font-weight: 400; }
+    .ps-status.unsafe { border-color: #c0392b; }
+    .ps-status input { width: auto; margin-right: 8px; }
+    .fault-line { background: #fff; border: 1px solid #e0a800; border-radius: 8px; padding: 8px 10px; margin: 6px 0; color: #333; }
+    .fault-line.tagged { border-color: #c0392b; }
+    .fault-head { margin-bottom: 2px; }
+    .fault-id { font-weight: 700; }
+    .tagged-badge { display: inline-block; background: #c0392b; color: #fff; font-weight: 800; font-size: 12px; padding: 2px 7px; border-radius: 4px; letter-spacing: 0.5px; }
+    .minor-badge { display: inline-block; background: #fcd5a5; color: #7a3b00; font-weight: 700; font-size: 12px; padding: 2px 7px; border-radius: 4px; }
+    .fault-tick { display: block; margin-top: 6px; font-weight: 700; }
+    .fault-tick input { width: auto; margin-right: 8px; transform: scale(1.3); }
     .service-warn { background: #fff6e0; color: #6a4b00; border: 2px solid #e0a800; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
     .service-warn.overdue { background: #fdecea; color: #8a1f11; border-color: #c0392b; }
     .service-warn ul { margin: 8px 0 4px; padding-left: 18px; }
@@ -211,8 +232,12 @@
         </div>
       </details>
       <details class="home-cat" data-cat="fuel">
-        <summary class="form-card cat-card"><h2>Fuel &amp; Machinery</h2><p>Diesel &amp; petrol, servicing, maintenance &amp; cleaning</p></summary>
+        <summary class="form-card cat-card"><h2>Fuel &amp; Machinery</h2><p>Pre-start checks, diesel &amp; petrol, servicing, maintenance &amp; cleaning</p></summary>
         <div class="cat-list">
+        <div class="form-card" onclick="openForm('prestart')">
+          <h2>Machinery Pre-start</h2>
+          <p>Check a machine before use and report faults</p>
+        </div>
         <div class="form-card" onclick="openForm('fuel')">
           <h2>Diesel &amp; Petrol</h2>
           <p>Fuel usage by equipment</p>
@@ -1207,6 +1232,41 @@
       </form>
     </div>
 
+    <!-- Machinery Pre-start (Dec 2026, version 15): open form. A Fault opens a fault that Machinery Service can clear. -->
+    <div id="prestart" class="form-view">
+      <div class="success" id="prestartSuccess">Pre-start check saved.</div>
+      <form onsubmit="return saveForm(event, 'prestart')">
+        <div class="field"><label>Vehicle or machine</label>
+          <select name="assetPick" id="prestartAsset" required onchange="Prestart.prestartAssetChanged()"></select>
+        </div>
+        <div id="prestartFaultBanner" class="service-warn" style="display:none;" role="alert"></div>
+        <div class="field"><label>Operator</label><select name="operator" class="people" required></select></div>
+        <div class="field"><label>Date</label><input type="date" name="date" required></div>
+        <div class="row2">
+          <div class="field" id="prestartKmBox"><label>Odometer, km (optional)</label><input type="text" id="prestartKm" name="odometer" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-numonly="int" placeholder="numbers only"></div>
+          <div class="field" id="prestartHoursBox"><label>Engine hours (optional)</label><input type="text" id="prestartHours" name="engineHours" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" data-numonly="decimal" placeholder="numbers only"></div>
+        </div>
+        <p class="note" id="prestartReadingNote" style="margin:-8px 0 12px;"></p>
+        <div class="field"><label>Pre-start checklist</label>
+          <p class="note">Mark every item OK, Fault or N/A.</p>
+          <div id="prestartChecklist" class="ps-checklist"></div>
+        </div>
+        <div id="prestartFaultBox" style="display:none;">
+          <div class="field"><label>Describe the fault</label><textarea name="faultDescription" id="prestartFaultDesc" placeholder="e.g. Hydraulic hose leaking near the loader arm"></textarea></div>
+          <div class="field"><label>Photo of the fault (optional)</label><input type="file" name="photo" accept="image/*" capture="environment" onchange="previewPhoto(this, 'prestartPreview')"></div>
+          <img id="prestartPreview" class="photo-preview" style="display:none;">
+          <div class="field"><label>Can the machine still be used?</label>
+            <label class="ps-status"><input type="radio" name="operatingStatus" value="Safe to use (minor fault)"> Safe to use (minor fault)</label>
+            <label class="ps-status unsafe"><input type="radio" name="operatingStatus" value="Unsafe — tagged out (do not use)"> Unsafe — tagged out (do not use)</label>
+          </div>
+        </div>
+        <div class="field"><label>Notes (optional)</label><textarea name="notes"></textarea></div>
+        <div class="field"><label>Record completed by</label><select name="completedBy" class="people completed-by" required></select><p class="note">The person filling in this record.</p></div>
+        <button type="submit">Save Pre-start Check</button>
+        <button type="button" class="secondary" onclick="showHome()">Cancel</button>
+      </form>
+    </div>
+
     <!-- Machinery Service (Dec 2026): open form, Done by required. Resets the Service Schedule row. -->
     <div id="service" class="form-view">
       <div class="success" id="serviceSuccess">Service record saved. The service schedule will update when it reaches the Google Sheet.</div>
@@ -1215,6 +1275,7 @@
           <select name="assetPick" id="serviceAsset" required onchange="serviceAssetChanged()"></select>
         </div>
         <div id="serviceDueBox" class="service-warn" style="display:none;"></div>
+        <div id="serviceFaultsBox" class="service-warn open-faults" style="display:none;"></div>
         <div class="field"><label>Service type</label>
           <select name="serviceTypePick" id="serviceType" required onchange="serviceTypeChanged()"></select>
           <p class="note">Service types come from the Service Schedule for this machine.</p>
@@ -1877,7 +1938,7 @@
       maintenance: 'Maintenance / cleaning', car: 'Corrective action', training: 'Training', visitor: 'Visitor',
       chemauth: 'Chemical authorisation', bait: 'Bait station check', pestsighting: 'Pest sighting', complaint: 'Complaint',
       packing: 'Packing record', process: 'Process monitoring', compost: 'Compost treatment', service: 'Machinery service',
-      fuelstock: 'Fuel delivery / tank dip'
+      fuelstock: 'Fuel delivery / tank dip', prestart: 'Machinery pre-start'
     };
     // Built-in list used until the Assets tab has been downloaded (and if it never is).
     // Generated from Assets_import.csv (register 30 Nov 2026): the vehicles that were on the old fuel list,
@@ -2109,7 +2170,8 @@
       restoreCompletedBy(view);
       if (id === 'fuel') { setupFuelSignature(); fillFuelVehicles(); fuelTypeChanged(); renderTankLevels(); refreshLastMeter(); }
       if (id === 'fuelstock') { stockEntryChanged(); renderTankLevels(); refreshLastMeter(); }
-      if (id === 'service') fillServiceAssets();
+      if (id === 'service') { fillServiceAssets(); if (window.Prestart) { Prestart.renderServiceFaults(); Prestart.refreshFaults(); } }
+      if (window.Prestart) Prestart.onOpen(id);
       if (id === 'spray') updateSprayEhd();
       if (id === 'harvest') { harvestRefresh(); fetchRemoteSprays(false).then(harvestRefresh); }
       if (id === 'fertigation') fertMethodChanged();
@@ -2952,6 +3014,7 @@
     function checkForm(type, form) {
       if (window.Ica30) { const icaProblem = Ica30.check(type, form); if (icaProblem) return icaProblem; }
       if (type === 'training' && window.Training) { const trProblem = Training.check('training'); if (trProblem) return trProblem; }
+      if (type === 'prestart' && window.Prestart) { const psProblem = Prestart.check('prestart', form); if (psProblem) return psProblem; }
       if (type === 'spray') {
         if (!selectedBlocks('sprayBlocks').length) return 'Select at least one block.';
         if (!document.getElementById('sprayCrop').value) return 'Select macadamia blocks or avocado blocks, not a mix.';
@@ -3280,9 +3343,11 @@
         record.serviceType = record.serviceTypePick === '__other' ? String(record.serviceTypeOther || '').trim() : record.serviceTypePick;
         delete record.serviceTypePick;
         delete record.serviceTypeOther;
+        if (window.Prestart) Prestart.addServiceFields(record);
         if (form.dataset.readingLower) record.notes = ((record.notes || '') + ' [Reading lower than last known]').trim();
         delete form.dataset.readingLower;
       }
+      if (type === 'prestart' && window.Prestart) Prestart.addFields('prestart', form, record);
       if (type === 'maintenance') {
         if (record.activity === 'Slashing / mowing') {
           const blocks = selectedBlocks('maintenanceBlocks');
@@ -3730,9 +3795,9 @@
     markLockedTiles();
     refreshUsers();
     refreshEmployees();
-    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); refreshLastMeter(); });
+    window.addEventListener('online', function () { refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); refreshLastMeter(); if (window.Prestart) Prestart.refreshFaults(); });
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); refreshLastMeter(); }
+      if (document.visibilityState === 'visible') { checkPinIdle(); refreshUsers(); refreshEmployees(); refreshAssets(); refreshChemicals(); refreshLastMeter(); if (window.Prestart) Prestart.refreshFaults(); }
     });
 
     // ---- Sync: every record is kept on the phone and retried until the sheet confirms it ----
@@ -4621,12 +4686,15 @@
         });
       }
       if (types.indexOf('General service') === -1) types.push('General service');
+      // Version 15: fixing a fault without a scheduled service (does not reset any service interval).
+      if (types.indexOf('Fault repair') === -1) types.push('Fault repair');
       typeSel.innerHTML = '<option value="">Select service</option>' + types.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') +
         '<option value="__other">Other (type it below)</option>';
       if (previous && Array.prototype.some.call(typeSel.options, function (o) { return o.value === previous; })) typeSel.value = previous;
       serviceTypeChanged();
       const due = asset ? serviceWarningsFor(asset.id) : [];
       showServiceWarnings('serviceDueBox', due, due.length ? 'Due on this machine' : '');
+      if (window.Prestart) Prestart.renderServiceFaults();
     }
 
     function serviceTypeChanged() {
@@ -4664,6 +4732,7 @@
           try { localStorage.setItem(ASSETS_KEY, JSON.stringify(save)); } catch (e) {}
           fillFuelVehicles();
           fillServiceAssets();
+          if (window.Prestart) Prestart.fillPrestartAssets();
         }
       } finally {
         assetsRefreshing = false;
@@ -5166,7 +5235,9 @@
       if (type === 'service') {
         document.getElementById('serviceDueBox').style.display = 'none';
         serviceAssetChanged();
+        if (window.Prestart) { Prestart.renderServiceFaults(); setTimeout(function () { Prestart.refreshFaults(); }, 2500); }
       }
+      if (type === 'prestart' && window.Prestart) { Prestart.reset(); setTimeout(function () { Prestart.refreshFaults(); }, 2500); }
       if (type === 'spray') {
         clearChecks('sprayBlocks');
         document.getElementById('sprayProducts').innerHTML = '';
@@ -5415,5 +5486,6 @@
   </script>
   <script src="ica30.js"></script>
   <script src="training.js"></script>
+  <script src="prestart.js"></script>
 </body>
 </html>
