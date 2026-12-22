@@ -41,12 +41,12 @@ function fakeScript(state) {
     const send = (o) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); res.end(JSON.stringify(o)); };
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }); return res.end(); }
     if (req.method === 'POST') {
-      let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => { let o = {}; try { o = JSON.parse(body); } catch (e) {} state.posts.push(o); send({ status: 'ok', id: o.id, version: 14 }); });
+      let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => { let o = {}; try { o = JSON.parse(body); } catch (e) {} state.posts.push(o); send({ status: 'ok', id: o.id, version: 15 }); });
       return;
     }
     state.gets.push(u.search);
-    if (u.searchParams.get('action') === 'users') return send({ status: 'ok', version: 14, salt: SALT, users: [{ name: 'Chris Coetzee', role: 'admin', ica: true, hash: hash('Chris Coetzee', '1111') }] });
-    send({ status: 'ok', version: 14 });
+    if (u.searchParams.get('action') === 'users') return send({ status: 'ok', version: 15, salt: SALT, users: [{ name: 'Chris Coetzee', role: 'admin', ica: true, hash: hash('Chris Coetzee', '1111') }] });
+    send({ status: 'ok', version: 15 });
   });
 }
 const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.address().port)));

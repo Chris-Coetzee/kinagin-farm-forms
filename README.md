@@ -293,3 +293,14 @@ Phones with the new app keep working against the old (version 4) script, which i
 5. On each phone, open the app with signal, close it fully and open it again so the new version (cache `kinagin-v8`) loads. Check the new forms appear.
 6. On each phone, open **View Saved Records** and tap **Sync now**. Older records show “Older record – not confirmed” until the version 2 script confirms them; duplicates are skipped by the sheet.
 7. Only use **Clear All Data** after every record shows “In Google Sheet”, or after exporting.
+
+## Machinery Pre-start and machinery faults (version 15)
+
+- New open form **Machinery Pre-start** under Fuel & Machinery. Pick the machine, operator and date, optional km / hours (these update Current Readings). Mark all 8 checklist items OK, Fault or N/A.
+  If any item is Fault, describe it, optionally add a photo, and choose "Safe to use (minor fault)" or "Unsafe — tagged out (do not use)".
+  When the chosen machine already has open faults, a warning banner shows them (with TAGGED OUT when unsafe).
+- Every faulty pre-start adds one row to the new **Machinery Faults** tab (Fault ID FLT-yyyymmdd-xxxxx, Status Open, orange row). Every check is logged on **Machinery Pre-starts** (Pre-start Check is orange when there is a fault).
+- **Machinery Service** shows the chosen machine's open faults at the top, each with a "Fixed in this service" tick. Saving marks the ticked faults Fixed (date, done by, work done, service record) and clears their orange; unticked faults stay Open.
+  The new service type **Fault repair** records a repair without resetting any scheduled service.
+- Report page: new **Open machinery faults** button lists every open fault on the farm.
+- Script version 15 (ping reports prestart:true and faults:true), app cache kinagin-v29. Paste the new script and redeploy as a new version. No setup menu is needed: both tabs are made automatically.
