@@ -168,6 +168,13 @@ The Web App URL is public (it is in `config.json`), so the Sheet only accepts re
 
 ## Changelog
 
+### Sounds: error buzzer and save ting (cache `kinagin-v31`)
+- A short buzzer when a save is blocked (missing required fields, the app's own checks such as missing signatures, unmarked pre-start items, duplicate names, a locked form whose PIN session ended), on a wrong or incomplete PIN, when a numbers-only box refuses a letter, and when **Copy to spray record** is tapped before the Spray Calculator is filled in. Android phones also vibrate. One failed save gives one buzz. Saying "don't save" on a "Save anyway?" question does not buzz.
+- A short ting when a record is saved, online or kept on the phone to send later.
+- Sounds are made on the phone (Web Audio), so they work offline. **Sounds: On/Off** button at the bottom of every page; the choice is kept on that phone.
+- To change which sounds are used, edit `BUZZER_CHOICE` and `TING_CHOICE` at the top of `sounds.js` (options `buzzer-1`..`buzzer-3`, `ting-1`..`ting-3`).
+- No Apps Script change. Tests: `node tests/sounds.test.js` and `node tests/sounds-form.test.js`.
+
 ### Petrol meter + fuel tank stock (cache `kinagin-v25`, Apps Script version 11)
 - **Petrol has its own meter** (installed 14 Dec 2026, starting reading **11**). Petrol + Farm bowser now fills the opening with the last *petrol* closing (locked and green, "Petrol pump opening reading"), exactly like diesel, with the same **Opening Check** flags and no pop-up. Diesel and petrol meters are checked separately. The very first petrol fill-up opens at the starting reading 11 (`Auto from starting meter reading`). Petrol records dated before the meter's start date are ignored.
 - **What are you recording?** at the top of the Diesel & Petrol form: *Fuel put into a machine (fill-up)* (as before), *Fuel delivery – the farm tank was filled* (fuel type, litres delivered, optional supplier and docket) or *Tank dip / stock-take* (fuel type, tank – main diesel tank or diesel trailer OM30 –, litres in the tank, how it was measured). Deliveries and dips are saved as their own record type on a new **Fuel Deliveries & Dips** tab, so they never count as fuel used.

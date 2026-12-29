@@ -268,7 +268,7 @@
     const p = 'scf';
     const note = $(p + 'CopyNote');
     const r = render(p);
-    if (!r || !r.ok) { note.textContent = 'Fill in the calculator first.'; return; }
+    if (!r || !r.ok) { if (window.KinaginSounds) KinaginSounds.buzz(); note.textContent = 'Fill in the calculator first.'; return; }
     const form = document.querySelector('#spray form');
     const done = [];
     const skipped = [];
