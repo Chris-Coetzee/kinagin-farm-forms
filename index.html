@@ -168,6 +168,23 @@
     .att-line .sig-status { font-weight: 600; margin-left: 6px; }
     .att-summary { font-weight: 600; margin: 6px 0 10px; }
     .att-summary.att-warn { color: #9a4d00; background: #fcd5a5; border-radius: 6px; padding: 4px 8px; }
+    /* Spray Calculator */
+    .view-title { margin: 4px 0 12px; color: #1b4332; }
+    .spray-calc-panel { margin-top: 12px; padding: 12px; border: 2px solid #2d6a4f; border-radius: 10px; background: #f6faf7; }
+    .sc-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sc-toggle .sc-mode { background: #eef2ee; color: #1a1a1a; border: 2px solid #cfd8cf; padding: 12px 6px; }
+    .sc-toggle .sc-mode.on { background: #2d6a4f; color: white; border-color: #2d6a4f; }
+    .sc-results { background: white; border: 1px solid #d8e2d8; border-radius: 10px; padding: 10px 14px; margin: 6px 0 12px; }
+    .sc-results.has-result { border: 2px solid #2d6a4f; }
+    .sc-product { font-weight: 700; margin: 4px 0 6px; color: #1b4332; }
+    .sc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eef2ee; }
+    .sc-row:last-child { border-bottom: none; }
+    .sc-label { color: #444; font-size: 0.95rem; }
+    .sc-value { font-weight: 700; font-size: 1.15rem; white-space: nowrap; }
+    .sc-row.big .sc-value { font-size: 1.6rem; color: #1b4332; }
+    .sc-area { margin-top: 8px; padding-top: 4px; border-top: 2px solid #2d6a4f; }
+    .sc-sub { font-weight: 700; margin: 6px 0 2px; }
+    .sc-note { font-style: italic; margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -195,6 +212,10 @@
         <div class="form-card" onclick="openForm('spray')">
           <h2>Spray Records</h2>
           <p>Chemical applications, with withholding periods</p>
+        </div>
+        <div class="form-card" onclick="openForm('spraycalc')">
+          <h2>Spray Calculator</h2>
+          <p>Product per tank from the label rate, tank size and water rate</p>
         </div>
         <div class="form-card" onclick="openForm('insect')">
           <h2>Insect Reports</h2>
@@ -562,6 +583,8 @@
           <p class="note" style="margin-bottom:8px;">Pick the product and its active ingredient, group, targets, rate and withholding period (WHP) fill in. Type in the batch number. Choose Custom for anything not on the list. Put 0 if the label has no WHP.</p>
           <div id="sprayProducts"></div>
           <button type="button" class="secondary" onclick="addSprayProduct()">Add another product</button>
+          <button type="button" class="secondary" id="sprayCalcToggle" onclick="SprayCalc.togglePanel()">Calculator</button>
+          <div id="sprayCalcPanel" class="spray-calc-panel" style="display:none;"></div>
         </div>
         <div class="field"><label>Earliest harvest date</label>
           <input type="text" id="sprayEhdView" readonly placeholder="Worked out from the date and the longest WHP">
@@ -1230,6 +1253,13 @@
         <button type="submit">Save Fuel Record</button>
         <button type="button" class="secondary" onclick="showHome()">Cancel</button>
       </form>
+    </div>
+
+    <!-- Spray Calculator (Dec 2026): open, offline, nothing saved to the Google Sheet -->
+    <div id="spraycalc" class="form-view">
+      <h2 class="view-title">Spray Calculator</h2>
+      <div id="sprayCalcStandalone"></div>
+      <button type="button" class="secondary" onclick="showHome()">Back to forms</button>
     </div>
 
     <!-- Machinery Pre-start (Dec 2026, version 15): open form. A Fault opens a fault that Machinery Service can clear. -->
@@ -2182,6 +2212,7 @@
       if (id === 'complaint') complaintNumberDefault();
       if (window.Ica30) Ica30.onOpen(id);
       if (window.Training) Training.onOpen(id);
+      if (window.SprayCalc) SprayCalc.onOpen(id);
     }
 
     // ---- GB-10 helpers: sign-off, slashing blocks, release, compost, complaints ----
@@ -5487,5 +5518,6 @@
   <script src="ica30.js"></script>
   <script src="training.js"></script>
   <script src="prestart.js"></script>
+  <script src="spray-calc.js"></script>
 </body>
 </html>
