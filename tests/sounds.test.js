@@ -33,14 +33,14 @@ const root = path.join(__dirname, '..');
 
 (async () => {
   check('sounds on by default', S.isEnabled() === true);
-  check('placeholder choices are buzzer-1 and ting-1', S.choices().buzzer === 'buzzer-1' && S.choices().ting === 'ting-1', S.choices());
+  check('chosen sounds are buzzer-2 and ting-2', S.choices().buzzer === 'buzzer-2' && S.choices().ting === 'ting-2', S.choices());
   check('three buzzer and three ting presets', ['buzzer-1', 'buzzer-2', 'buzzer-3'].every((k) => S.SOUND_PRESETS[k] && S.SOUND_PRESETS[k].kind === 'buzz') && ['ting-1', 'ting-2', 'ting-3'].every((k) => S.SOUND_PRESETS[k] && S.SOUND_PRESETS[k].kind === 'ting'));
   check('every preset lasts about 0.2 to 1 s', Object.values(S.SOUND_PRESETS).every((p) => S.presetLength(p) >= 0.2 && S.presetLength(p) <= 1), Object.keys(S.SOUND_PRESETS).map((k) => S.presetLength(S.SOUND_PRESETS[k])));
 
   // Buzz: plays the chosen preset, resumes the context, vibrates
   oscs.length = 0;
   check('buzz plays', S.buzz() === true);
-  check('buzz uses the buzzer-1 notes (2 oscillators)', oscs.length === S.SOUND_PRESETS['buzzer-1'].notes.length && oscs.every((o) => o.type === 'square'), oscs.map((o) => o.type));
+  check('buzz uses the buzzer-2 notes (sawtooth + square)', oscs.length === S.SOUND_PRESETS['buzzer-2'].notes.length && oscs[0].type === 'sawtooth' && oscs[1].type === 'square', oscs.map((o) => o.type));
   check('buzz vibrates on phones that support it', vibes.length === 1, vibes);
 
   // Debounce: a second buzz straight away is swallowed
@@ -52,7 +52,7 @@ const root = path.join(__dirname, '..');
   // Ting
   oscs.length = 0;
   check('ting plays', S.ting() === true);
-  check('ting uses the ting-1 notes (3 oscillators)', oscs.length === S.SOUND_PRESETS['ting-1'].notes.length, oscs.length);
+  check('ting uses the ting-2 notes (4 oscillators)', oscs.length === S.SOUND_PRESETS['ting-2'].notes.length, oscs.length);
 
   // Mute
   S.setEnabled(false);

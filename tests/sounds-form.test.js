@@ -113,7 +113,7 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   await submit('bait');
   let s = await snd();
   check('empty required fields: buzzer once', s.filter((e) => e.kind === 'buzz').length === 1 && !s.some((e) => e.kind === 'ting'), s);
-  check('empty required fields: buzzer-1 sound made (2 square oscillators) and phone vibrates', (await osc()).length === 2 && (await vib()).length === 1, { osc: await osc(), vib: await vib() });
+  check('empty required fields: buzzer-2 sound made (2 oscillators) and phone vibrates', (await osc()).length === 2 && (await vib()).length === 1, { osc: await osc(), vib: await vib() });
   check('empty required fields: nothing saved', (await records()).length === before, dialogs);
 
   // ---- Valid save: ting ----
@@ -126,7 +126,7 @@ const listen = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.addr
   await submit('bait');
   s = await snd();
   check('valid save: ting once, no buzz', s.filter((e) => e.kind === 'ting' && e.played).length === 1 && !s.some((e) => e.kind === 'buzz'), { s, dialogs });
-  check('valid save: ting-1 sound made (3 oscillators)', (await osc()).length === 3, await osc());
+  check('valid save: ting-2 sound made (4 oscillators)', (await osc()).length === 4, await osc());
   check('valid save: record saved', (await records()).length === before + 1);
 
   // ---- Offline (queued) save still tings ----

@@ -10,8 +10,8 @@
 
   // ---- Sound choices -------------------------------------------------------------------
   // Chris picks one buzzer and one ting from the samples. To switch, change these two names.
-  var BUZZER_CHOICE = 'buzzer-1';
-  var TING_CHOICE = 'ting-1';
+  var BUZZER_CHOICE = 'buzzer-2';
+  var TING_CHOICE = 'ting-2';
 
   // Each sound is a list of notes. Times are seconds from the start of the sound.
   //   wave   oscillator type: square, sawtooth, triangle or sine
