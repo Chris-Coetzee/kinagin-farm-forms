@@ -1887,7 +1887,9 @@
     </div>
   </div>
 
-  <footer>Kinagin Farm Forms &bull; Records are kept on this phone and sent to the Google Sheet when online</footer>
+  <footer>Kinagin Farm Forms &bull; Records are kept on this phone and sent to the Google Sheet when online<br>
+    <button type="button" id="soundToggle" class="secondary sound-toggle" onclick="KinaginSounds.toggle()" aria-pressed="true" style="margin-top:10px; width:auto; padding:8px 16px; font-size:0.85rem;">&#128266; Sounds: On</button>
+  </footer>
 
   <div class="pin-overlay" id="pinOverlay" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
     <div class="pin-box">
@@ -1927,6 +1929,7 @@
   <script src="vendor/jsQR.js"></script>
   <script src="qr-scan.js"></script>
   <script src="service-due.js"></script>
+  <script src="sounds.js"></script>
   <script>
     // ---- Kinagin Farm Forms: Freshcare FSQ5 update (Dec 2026) ----
     const FORM_VERSION = 'FSQ5-2026.12c';
@@ -2162,6 +2165,7 @@
         if (isHidden(el, form)) continue;
         const empty = el.type === 'checkbox' ? !el.checked : !String(el.value || '').trim();
         if (empty) {
+          if (window.KinaginSounds) KinaginSounds.buzz();
           alert('Please fill in: ' + fieldLabel(el));
           try { el.focus(); } catch (e) {}
           return false;
@@ -3419,6 +3423,7 @@
       if (isLockedForm(type) && !pinSessionValid(type)) {
         showHome();
         showToast('This form is locked. Open it again and enter your PIN.');
+        if (window.KinaginSounds) KinaginSounds.buzz();
         return false;
       }
       if (!validateRequired(form)) return false;
@@ -3426,7 +3431,11 @@
       const recType = type;
       const problem = checkForm(recType, form);
       if (problem) {
-        if (problem !== 'cancel') alert(problem);
+        // 'cancel' = the worker chose "don't save" on a "Save anyway?" question, which is not a mistake.
+        if (problem !== 'cancel') {
+          if (window.KinaginSounds) KinaginSounds.buzz();
+          alert(problem);
+        }
         return false;
       }
       const record = baseRecord(recType, form);
@@ -3435,6 +3444,8 @@
 
       function finishSave() {
         if (!storeRecord(record)) return;
+        // Ting for every saved record: sent now, or kept on the phone to send later (offline / sync not set up).
+        if (window.KinaginSounds) KinaginSounds.ting();
         if (type === 'insect' && record.exoticSuspected === 'Yes' && record.hotlineReported !== 'Yes') {
           alert('Saved. Please call the Exotic Plant Pest Hotline on 1800 084 881 about the suspected exotic pest.');
         }
@@ -3447,6 +3458,7 @@
           record.photo = dataUrl;
           finishSave();
         }).catch(function () {
+          if (window.KinaginSounds) KinaginSounds.buzz();
           alert('Could not read the photo. Try another photo.');
         });
       } else {
@@ -3709,13 +3721,13 @@
       const fails = pinFailState();
       const waitMs = (fails.until || 0) - Date.now();
       if (waitMs > 0) {
-        setPinMsg('Too many wrong PINs. Wait ' + Math.ceil(waitMs / 1000) + ' seconds and try again.');
+        if (window.KinaginSounds) KinaginSounds.buzz(); setPinMsg('Too many wrong PINs. Wait ' + Math.ceil(waitMs / 1000) + ' seconds and try again.');
         pinEntered = ''; renderPinDots();
         return;
       }
       const name = document.getElementById('pinName').value;
-      if (!name) { setPinMsg('Pick your name first.'); return; }
-      if (!pinEntered) { setPinMsg('Enter your PIN.'); return; }
+      if (!name) { if (window.KinaginSounds) KinaginSounds.buzz(); setPinMsg('Pick your name first.'); return; }
+      if (!pinEntered) { if (window.KinaginSounds) KinaginSounds.buzz(); setPinMsg('Enter your PIN.'); return; }
       const hash = pinHash(data.salt, name, pinEntered);
       const lower = name.trim().toLowerCase();
       const match = data.users.filter(function (u) { return u.name.trim().toLowerCase() === lower && u.hash === hash; })[0];
@@ -3725,16 +3737,16 @@
         const state = { count: count };
         if (count >= PIN_MAX_FAILS) {
           state.until = Date.now() + PIN_DELAY_MS;
-          setPinMsg('Wrong PIN. Too many wrong tries \u2013 wait ' + Math.round(PIN_DELAY_MS / 1000) + ' seconds.');
+          if (window.KinaginSounds) KinaginSounds.buzz(); setPinMsg('Wrong PIN. Too many wrong tries \u2013 wait ' + Math.round(PIN_DELAY_MS / 1000) + ' seconds.');
         } else {
-          setPinMsg('Wrong PIN. ' + (PIN_MAX_FAILS - count) + ' tries left before a short wait.');
+          if (window.KinaginSounds) KinaginSounds.buzz(); setPinMsg('Wrong PIN. ' + (PIN_MAX_FAILS - count) + ' tries left before a short wait.');
         }
         try { localStorage.setItem(PIN_FAIL_KEY, JSON.stringify(state)); } catch (e) {}
         return;
       }
       try { localStorage.removeItem(PIN_FAIL_KEY); } catch (e) {}
       if (!canOpenLocked(match, pinFormId)) {
-        setPinMsg(match.name + ' is not authorised to open this form. Ask an admin.');
+        if (window.KinaginSounds) KinaginSounds.buzz(); setPinMsg(match.name + ' is not authorised to open this form. Ask an admin.');
         return;
       }
       const id = pinFormId;
@@ -3958,6 +3970,7 @@
       const records = loadRecords();
       records.push(record);
       if (!saveRecords(records)) {
+        if (window.KinaginSounds) KinaginSounds.buzz();
         alert('This phone is out of storage space, so the record was NOT saved. Open View Saved Records, sync and export, then try again.');
         return false;
       }
