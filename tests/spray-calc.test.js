@@ -62,7 +62,7 @@ check('rate unit text', S.rateUnitText('mL', 'dilution') === 'mL/100 L' && S.rat
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-check('service worker cache kinagin-v31', sw.includes("const CACHE = 'kinagin-v31'"));
+check('service worker cache kinagin-v32', sw.includes("const CACHE = 'kinagin-v32'"));
 check('spray-calc.js precached', sw.includes("'./spray-calc.js'"));
 check('spray-calc.js loaded by index.html', html.includes('<script src="spray-calc.js"></script>'));
 check('home tile Spray Calculator under Spraying & Crop', /data-cat="spray"[\s\S]*openForm\('spraycalc'\)[\s\S]*<\/details>/.test(html));
