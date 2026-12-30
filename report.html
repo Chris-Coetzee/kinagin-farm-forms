@@ -188,6 +188,28 @@
       color: #111;
     }
 
+    .deferred-image, .image-unavailable { display: inline-block; color: var(--muted); font-size: 13px; padding: 6px; }
+    .trap-photo-frame .deferred-image, .trap-photo-frame .image-unavailable {
+      display: flex; align-items: center; justify-content: center; min-height: 120px;
+      background: #f3f4f3; border: 1px dashed var(--line);
+    }
+    #imageStatus, #printStatus {
+      margin: 12px 0; padding: 10px 12px; border-radius: 6px;
+      background: #e8f1fb; color: #0d3a66; font-size: 14px;
+    }
+    #printStatus p { margin: 0 0 8px; }
+    #printStatus p:last-child { margin: 0; }
+    @media screen and (max-width: 600px) {
+      body { margin: 0; padding: 6px; }
+      .container { padding: 14px 12px 20px; }
+      .controls { padding: 12px; }
+      .controls .field { max-width: 100%; }
+      select, input[type="date"], input[type="text"], input[type="search"], input[type="url"] { max-width: 100%; font-size: 16px; }
+      input[type="search"] { min-width: 0; width: 100%; }
+      .controls button { min-height: 42px; }
+      .trap-sheet { padding: 10px; }
+      .trap-sheet-line .trap-meta span { white-space: normal; overflow-wrap: anywhere; }
+    }
     @media print {
       html, body {
         background: white;
@@ -219,7 +241,8 @@
         padding: 1mm 2.5mm;
         font-size: 9pt;
       }
-      .form-section { margin: 5mm 0; break-inside: avoid; }
+      .form-section { margin: 5mm 0; break-inside: auto; page-break-inside: auto; }
+      .form-section h3 { break-after: avoid; page-break-after: avoid; }
       .form-section h3 { color: #000; font-size: 11pt; }
       .table-wrap { overflow: visible; }
       table { font-size: 8.5pt; width: 100%; }
@@ -237,6 +260,7 @@
       .thumb { height: 16mm; max-width: 24mm; }
       .thumb.signature { height: 10mm; max-width: 28mm; }
       .status { border: 1px solid #444; background: none !important; color: #000 !important; }
+      body.insect-photo-print .status { white-space: normal; }
       /* A wide summary table must wrap in portrait, otherwise Chrome
          shrinks the whole print (including trap photos) to make the table fit. */
       body.insect-photo-print table { font-size: 7pt; width: 190mm; max-width: 190mm; table-layout: fixed; }
@@ -264,6 +288,12 @@
       .trap-sheet-line { margin: 0 0 3mm; font-size: 9pt; }
       .trap-sheet-line .trap-meta { gap: 1mm 4mm; }
       .trap-sheet-line .trap-meta strong { color: #333; }
+      .trap-sheet-line .trap-meta span { white-space: normal; overflow-wrap: anywhere; }
+      .trap-sheet.long-caption .trap-photo-frame { height: 210mm; }
+      .trap-sheet.long-caption:not(.landscape-photo) .trap-photo { height: 210mm !important; max-height: 210mm !important; }
+      .trap-sheet.long-caption.landscape-photo .trap-photo {
+        width: 210mm !important; height: 190mm !important;
+      }
       .trap-photo-frame {
         width: 190mm;
         height: 230mm;
@@ -349,6 +379,7 @@
             <button type="button" data-preset="today">Today</button>
             <button type="button" data-preset="week">This week</button>
             <button type="button" data-preset="month" aria-pressed="true">This month</button>
+            <button type="button" data-preset="all">All dates</button>
             <button type="button" data-preset="custom">Custom</button>
           </div>
         </div>
@@ -395,6 +426,8 @@
       <img id="photoLightboxImg" alt="Trap photo">
     </div>
     <div id="sourceBanner" class="source-banner" role="status"></div>
+    <div id="printStatus" class="no-print" role="status" hidden></div>
+    <div id="imageStatus" class="no-print" role="status" hidden></div>
     <div id="reportArea">
       <p>Choose a form and date range, then click Load records. The Web App URL is filled from the farm default when it is set. If the sheet is unreachable, records saved on this phone are used instead.</p>
     </div>
@@ -893,8 +926,18 @@
 
     function rowDate(row) {
       var raw = firstValue(row, ['Date', 'date', 'Date Raised', 'dateRaised', 'Packing Date', 'Timestamp', 'timestamp', 'Saved On Phone', 'savedOnPhone']);
-      var match = String(raw || '').match(/\d{4}-\d{2}-\d{2}/);
-      return match ? match[0] : '';
+      var text = String(raw || '').trim();
+      var match = text.match(/\d{4}-\d{2}-\d{2}/);
+      if (match) return match[0];
+      var australian = text.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})(?:$|[ T,])/);
+      if (australian) {
+        var day = Number(australian[1]), month = Number(australian[2]), year = Number(australian[3]);
+        var d = new Date(year, month - 1, day);
+        if (d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day) {
+          return year + '-' + pad2(month) + '-' + pad2(day);
+        }
+      }
+      return '';
     }
 
     function parseNumber(value) {
@@ -941,11 +984,12 @@
     }
 
     function photoValue(row) {
-      return lookup(row, ['Photo', 'photo']);
+      return resolvedImage(lookup(row, ['Photo', 'photo']));
     }
 
     function rowHasPhoto(row) {
-      return isImageValue(photoValue(row), 'Photo');
+      var value = photoValue(row);
+      return isDeferredImage(value) || isImageValue(value, 'Photo');
     }
 
     function trapSheetLineHtml(row) {
@@ -964,14 +1008,21 @@
     }
 
     function trapSheetHtml(row) {
-      var src = fullImageSrc(photoValue(row));
+      var value = photoValue(row);
       var trap = lookup(row, ['Trap ID', 'trapId']) || 'trap';
       var block = lookup(row, ['Block', 'block']) || '';
       var alt = 'Trap photo' + (trap ? ' ' + trap : '') + (block ? ' (' + block + ')' : '');
-      return '<article class="trap-sheet">' +
-        trapSheetLineHtml(row) +
-        '<div class="trap-photo-frame">' +
-        '<img class="trap-photo" alt="' + esc(alt) + '" src="' + esc(src) + '">' +
+      var line = trapSheetLineHtml(row);
+      var caption = line.replace(/<[^>]*>/g, '');
+      var image;
+      if (isDeferredImage(value)) {
+        image = deferredHtml(value, 'Photo').replace('<span ', '<span data-image-alt="' + esc(alt) + '" ');
+      } else {
+        image = imageElementHtml(value, 'Photo', true, alt);
+      }
+      return '<article class="trap-sheet' + (caption.length > 260 ? ' long-caption' : '') + '">' +
+        line +
+        '<div class="trap-photo-frame">' + image +
         '</div>' +
         '</article>';
     }
@@ -981,7 +1032,12 @@
       // inlined as thumbnails here; records with a photo get a full-page
       // block below. Records with no photo appear only in this table.
       var html = tableHtml('insect', rows, false);
-      if (!includePhotos) return html;
+      if (!includePhotos) {
+        if ((rows || []).some(rowHasPhoto)) {
+          html += '<p class="no-print"><button type="button" class="ghost" data-show-trap-photos="1">Show trap photos</button></p>';
+        }
+        return html;
+      }
       var withPhotos = (rows || []).filter(rowHasPhoto);
       if (!withPhotos.length) return html;
       html += '<div class="trap-sheets">';
@@ -1232,7 +1288,7 @@
       return s !== 'synced';
     }
 
-    function mergeSources(sheetRows, localRecords, sheetOk) {
+    function mergeSources(sheetRows, localRecords, sheetOk, failedTypes) {
       var out = [];
       var seen = {};
       (sheetRows || []).forEach(function (row) {
@@ -1248,9 +1304,17 @@
           if (n.syncError) existing.syncError = n.syncError;
           if (!existing.authorisedBy && n.authorisedBy) existing.authorisedBy = n.authorisedBy;
           if (!existing.completedBy && n.completedBy) existing.completedBy = n.completedBy;
+          // Reuse a full photo already saved on this device.
+          var sheetPhoto = lookup(existing, ['Photo', 'photo']);
+          var localPhoto = lookup(n, ['Photo', 'photo']);
+          if (isDeferredImage(sheetPhoto) && localPhoto && isImageValue(localPhoto, 'Photo')) {
+            reportImages[sheetPhoto] = String(localPhoto);
+          } else if (!sheetPhoto && localPhoto && isImageValue(localPhoto, 'Photo') && existing.type === 'insect') {
+            existing.values.Photo = String(localPhoto);
+          }
           return;
         }
-        if (!sheetOk || isUnsyncedLocal(n)) {
+        if (!sheetOk || isUnsyncedLocal(n) || (failedTypes && failedTypes[n.type])) {
           if (n.recordId) seen[n.recordId] = n;
           out.push(n);
         }
@@ -1357,7 +1421,7 @@
 
     function csvEscape(value) {
       var s = String(value == null ? '' : value);
-      if (s.indexOf('data:image/') === 0) s = 'attached';
+      if (s.indexOf('data:image/') === 0 || isDeferredImage(s)) s = 'attached';
       if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
       return s;
     }
@@ -1603,6 +1667,10 @@
           cleanup();
           reject(new Error('network'));
         };
+        script.onload = function () {
+          cleanup();
+          reject(new Error('invalid response'));
+        };
         script.src = url + (url.indexOf('?') === -1 ? '?' : '&') + 'callback=' + cbName;
         document.body.appendChild(script);
       });
@@ -1669,8 +1737,8 @@
       var bits = [];
       if (filters.from || filters.to) bits.push((filters.from ? niceDate(filters.from) : 'start') + ' – ' + (filters.to ? niceDate(filters.to) : 'end'));
       else bits.push('All dates');
-      if (filters.preset && filters.preset !== 'custom') {
-        var labels = { today: 'Today', week: 'This week', month: 'This month' };
+      if (filters.preset && filters.preset !== 'custom' && filters.preset !== 'all') {
+        var labels = { today: 'Today', week: 'This week', month: 'This month', all: 'All dates' };
         bits[0] = (labels[filters.preset] || filters.preset) + ' (' + bits[0] + ')';
       }
       if (filters.block) bits.push('Block: ' + filters.block);
@@ -1691,6 +1759,11 @@
     function cellHtml(value, column, includePhotos) {
       var label = column.label;
       var text = value == null ? '' : value;
+      if (isDeferredImage(text)) {
+        if (!includePhotos) return '<span class="photo-omitted">On file</span>';
+        if (!Object.prototype.hasOwnProperty.call(reportImages, text)) return deferredHtml(text, label);
+        text = reportImages[text];
+      }
       if (isImageValue(text, label)) {
         if (!includePhotos) return '<span class="photo-omitted">On file</span>';
         var cls = /signature/i.test(label) ? 'thumb signature' : 'thumb';
@@ -1772,6 +1845,18 @@
         html += '<p class="error no-print">' + esc(state.loadError) + '</p>';
       }
 
+      var failedTypes = state.failedTypes || [];
+      var relevantFailures = failedTypes.filter(function (t) { return filters.type === 'all' || filters.type === t; });
+      if (relevantFailures.length) {
+        var names = relevantFailures.map(function (t) { return TITLES[t] || t; }).join(', ');
+        html += '<p class="error no-print">' + esc('Could not load ' + names + ' from the Google Sheet. ' +
+          (rows.length ? 'This report may be incomplete. ' : '') +
+          'Press Load records to try again.') + '</p>';
+      }
+      if (state.oldScript && (filters.type === 'insect' || filters.type === 'all')) {
+        html += '<p class="error no-print">The Google Apps Script needs to be updated to version 16 to load insect photos in smaller parts.</p>';
+      }
+
       var hasTrapPages = filters.includePhotos && rows.some(function (r) {
         return typeOfRow(r) === 'insect' && rowHasPhoto(r);
       });
@@ -1780,8 +1865,20 @@
       if (document.body) document.body.classList.toggle('insect-photo-print', !!hasTrapPages);
 
       if (!rows.length) {
-        html += '<p>No records match these filters.</p>';
+        if (relevantFailures.length && filters.type !== 'all') {
+          html += '<p>No saved records for this report are available on this device.</p>';
+        } else {
+          html += '<p>No records match these filters.</p>';
+          var undated = Object.assign({}, filters, { from: '', to: '' });
+          var otherDates = (filters.from || filters.to) ? applyFilters(state.rows, undated).length : 0;
+          if (otherDates) {
+            html += '<p class="no-print">' + otherDates + ' record' + (otherDates === 1 ? ' is' : 's are') +
+              ' available outside this date range. <button type="button" class="ghost" data-all-dates="1">Show all dates</button></p>';
+          }
+        }
         area.innerHTML = html;
+        renderedFilters = JSON.stringify(filters);
+        updateImageStatus();
         return;
       }
 
@@ -1805,7 +1902,11 @@
         html += tableHtml(filters.type, rows, filters.includePhotos);
       }
       area.innerHTML = html;
+      renderedFilters = JSON.stringify(filters);
+      attachImageHandlers(area);
       markTrapPhotoOrientation(area);
+      updateImageStatus();
+      if (filters.includePhotos) ensureReportImages(false);
     }
 
     function setLoading(message) {
@@ -1813,6 +1914,8 @@
     }
 
     function applyLocalFallback(message) {
+      state.failedTypes = [];
+      state.oldScript = false;
       var local = loadLocalRecords().map(normalizeLocalRecord);
       state.rows = mergeSources([], local, false);
       state.loaded = true;
@@ -1827,23 +1930,29 @@
       var sheetRows = [];
       var okTypes = 0;
       var failTypes = [];
+      var failedMap = {};
       var errorMessage = '';
+      state.failedTypes = [];
+      state.oldScript = false;
       results.forEach(function (item) {
         var payload = item.payload;
         if (item.error || !payload || payload.status === 'error') {
           failTypes.push(SHEET_TITLES[item.type] || item.type);
+          failedMap[item.type] = true;
+          state.failedTypes.push(item.type);
           if (payload && payload.message) errorMessage = payload.message;
           if (payload && (payload.code === 'key' || payload.code === 'nokey')) errorMessage = payload.message + ' (enter the farm sync key above and load again)';
           return;
         }
         okTypes += 1;
+        if (payload.version && Number(payload.version) < 16) state.oldScript = true;
         (payload.rows || []).forEach(function (row) {
           sheetRows.push(normalizeSheetRow(item.type, row));
         });
       });
       var local = loadLocalRecords().map(normalizeLocalRecord);
       var sheetOk = okTypes > 0;
-      state.rows = mergeSources(sheetRows, local, sheetOk);
+      state.rows = mergeSources(sheetRows, local, sheetOk, failedMap);
       state.loaded = true;
       var unsyncedAdded = state.rows.some(function (r) { return r.fromLocal && !r.fromSheet; });
       if (sheetOk && unsyncedAdded) {
@@ -1862,11 +1971,123 @@
       render();
     }
 
-    function loadRecords() {
+
+    var reportResults = {};
+    var reportConnection = '';
+    var reportSource = { url: '', token: '' };
+    var loadSequence = 0;
+    var pendingReportLoad = null;
+    var renderedFilters = '';
+    var reportImages = Object.create(null);
+    var imageJobs = Object.create(null);
+    var imageFailed = Object.create(null);
+    var imageQueueRunning = null;
+    var printBusy = false;
+    var printSequence = 0;
+
+    function isDeferredImage(value) {
+      return typeof value === 'string' && value.indexOf('kinagin-image:') === 0;
+    }
+
+    function selectedReportTypes() {
+      var type = currentFilters().type || 'all';
+      return type === 'all' || FORM_ORDER.indexOf(type) === -1 ? FORM_ORDER.slice() : [type];
+    }
+
+    function connectionOf() { return getSyncUrl() + '\n' + getSyncToken(); }
+
+    function fetchReportType(base, type, attempt) {
+      attempt = attempt || 0;
+      var url = typeUrl(base, type) + '&lite=1';
+      function retry(result) {
+        if (attempt < 1) {
+          return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
+            return fetchReportType(base, type, attempt + 1);
+          });
+        }
+        return result;
+      }
+      return jsonp(url, 30000).then(function (payload) {
+        if (payload && (payload.code === 'key' || payload.code === 'nokey' || payload.code === 'auth')) {
+          return { type: type, payload: payload };
+        }
+        if (!payload || payload.status === 'error') return retry({ type: type, payload: payload });
+        if (!Array.isArray(payload.rows)) {
+          return { type: type, error: 'The script did not return a record list.' };
+        }
+        return { type: type, payload: payload };
+      }).catch(function (err) {
+        return retry({ type: type, error: err && err.message ? err.message : 'network' });
+      });
+    }
+
+    function fetchReportTypes(base, types) {
+      var results = new Array(types.length);
+      var next = 0;
+      var stopped = false;
+      function worker() {
+        if (next >= types.length) return Promise.resolve();
+        var i = next++;
+        if (stopped) {
+          results[i] = { type: types[i], error: 'network' };
+          return worker();
+        }
+        return fetchReportType(base, types[i]).then(function (result) {
+          results[i] = result;
+          return worker();
+        });
+      }
+      // Read the first type before starting the rest, so a wrong key does not
+      // send a request for every form.
+      if (!types.length) return Promise.resolve([]);
+      return fetchReportType(base, types[0]).then(function (first) {
+        results[0] = first;
+        next = 1;
+        if (first.payload && (first.payload.code === 'key' || first.payload.code === 'nokey')) {
+          for (var i = 1; i < types.length; i++) results[i] = { type: types[i], payload: first.payload };
+          return results;
+        }
+        var workers = [];
+        for (var w = 0; w < Math.min(4, types.length - 1); w++) workers.push(worker());
+        return Promise.all(workers).then(function () { return results; });
+      });
+    }
+
+    function clearTypeImages(type) {
+      [reportImages, imageFailed].forEach(function (store) {
+        Object.keys(store).forEach(function (key) {
+          if (key.indexOf('kinagin-image:' + type + ':') === 0) delete store[key];
+        });
+      });
+    }
+
+    function startOtherReport(view) {
+      loadSequence++;
+      pendingReportLoad = null;
+      cancelPrinting();
+      renderedFilters = '';
+      state.view = view;
+      document.body.classList.remove('insect-photo-print');
+      updateImageStatus();
+    }
+
+    function loadReport(reuse) {
       saveUrl();
       var url = getSyncUrl();
       var local = loadLocalRecords();
+      var sequence = ++loadSequence;
+      cancelPrinting();
+      state.view = 'records';
+      var connection = connectionOf();
+      if (connection !== reportConnection) {
+        reportResults = {};
+        reportImages = Object.create(null);
+        imageFailed = Object.create(null);
+        imageJobs = Object.create(null);
+        reportConnection = connection;
+      }
       if (!url) {
+        pendingReportLoad = null;
         if (!local.length) {
           state.loaded = true;
           state.rows = [];
@@ -1876,14 +2097,37 @@
           document.getElementById('sourceBanner').className = 'source-banner show no-print local';
           document.getElementById('sourceBanner').textContent = 'Showing records from: this phone (no Web App URL set). ' + state.sourceNote;
           document.getElementById('reportArea').innerHTML = '<p class="error">No Web App URL is set. Open the app once with signal so it can load the farm default, or paste the Web App URL above. You can also open this page on a phone that already has saved records.</p>';
+          renderedFilters = '';
           return Promise.resolve();
         }
         applyLocalFallback('');
         return Promise.resolve();
       }
+      reportSource = { url: url, token: getSyncToken() };
+      var wanted = selectedReportTypes();
+      var types = reuse === true ? wanted.filter(function (t) {
+        var old = reportResults[t];
+        return !old || old.error || !old.payload || old.payload.status === 'error';
+      }) : wanted;
+      if (!types.length) {
+        pendingReportLoad = null;
+        ingestResults(FORM_ORDER.map(function (t) { return reportResults[t]; }).filter(Boolean));
+        return Promise.resolve();
+      }
       setLoading('Loading records from the Google Sheet…');
-      return fetchSheetTypes(url, FORM_ORDER).then(function (results) {
-        var anyOk = results.some(function (r) { return r.payload && r.payload.status !== 'error'; });
+      renderedFilters = '';
+      state.loading = true;
+
+      var promise = fetchReportTypes(url, types).then(function (results) {
+        if (sequence !== loadSequence) return;
+        pendingReportLoad = null;
+        state.loading = false;
+        results.forEach(function (item) {
+          reportResults[item.type] = item;
+          clearTypeImages(item.type);
+        });
+        var combined = FORM_ORDER.map(function (t) { return reportResults[t]; }).filter(Boolean);
+        var anyOk = combined.some(function (r) { return r.payload && r.payload.status !== 'error'; });
         var keyReply = results.filter(function (r) { return r.payload && (r.payload.code === 'key' || r.payload.code === 'nokey'); })[0];
         if (!anyOk && keyReply) {
           applyLocalFallback(keyReply.payload.message + ' Enter the farm sync key above (the same key as on the phones) and load again. Showing records saved on this device instead.');
@@ -1893,10 +2137,465 @@
           applyLocalFallback('No reply from the sheet. Showing records saved on this phone instead. If the sheet should be available, redeploy the Apps Script (Deploy → Manage deployments → New version) and check the URL ends with /exec.');
           return;
         }
-        ingestResults(results);
+        ingestResults(combined);
+      }).catch(function (err) {
+        if (sequence !== loadSequence) return;
+        pendingReportLoad = null;
+        state.loading = false;
+        renderedFilters = '';
+        document.getElementById('reportArea').innerHTML = '<p class="error">Could not show this report: ' + esc(err && err.message ? err.message : err) + '. Press Load records to try again.</p>';
+      });
+      pendingReportLoad = promise;
+      return promise;
+    }
+
+    function loadRecords() { return loadReport(false); }
+
+    function resolvedImage(value) {
+      if (!isDeferredImage(value)) return value;
+      return Object.prototype.hasOwnProperty.call(reportImages, value) ? reportImages[value] : value;
+    }
+
+    function deferredHtml(ref, label) {
+      var failed = imageFailed[ref];
+      return '<span class="deferred-image' + (/photo/i.test(label) ? ' deferred-trap' : '') + '" data-image-ref="' + esc(ref) + '" data-image-label="' + esc(label) + '">' +
+        (failed ? 'Photo could not be loaded.' : 'Loading photo…') + '</span>';
+    }
+
+    function imageElementHtml(value, label, trap, alt) {
+      var src = trap ? fullImageSrc(value) : String(value);
+      var cls = trap ? 'trap-photo' : (/signature/i.test(label) ? 'thumb signature' : 'thumb');
+      return '<img alt="' + esc(alt || label) + '" class="' + cls + '" loading="eager" src="' + esc(src) + '">';
+    }
+
+    function setImageElement(el, value) {
+      var label = el.getAttribute('data-image-label') || 'Photo';
+      var trapSheet = el.closest('.trap-sheet');
+      var ref = el.getAttribute('data-image-ref');
+      if (value === '' || (value !== undefined && !isImageValue(value, label))) {
+        if (trapSheet && value === '') {
+          var parent = trapSheet.parentNode;
+          parent.removeChild(trapSheet);
+          if (parent && !parent.querySelector('.trap-sheet') && parent.parentNode) parent.parentNode.removeChild(parent);
+        } else {
+          el.textContent = value === '' ? 'No photo' : 'Photo unavailable';
+          el.removeAttribute('data-image-ref');
+        }
+        return;
+      }
+      if (value === undefined || imageFailed[ref]) {
+        el.textContent = 'Photo could not be loaded.';
+        el.classList.add('image-failed');
+        el.setAttribute('data-image-failed', '1');
+        return;
+      }
+      var holder = document.createElement('span');
+      holder.innerHTML = imageElementHtml(value, label, !!trapSheet, el.getAttribute('data-image-alt') || label);
+      el.parentNode.replaceChild(holder.firstChild, el);
+      if (trapSheet) markTrapPhotoOrientation(trapSheet);
+    }
+
+    function updateDeferredElements(ref) {
+      var area = document.getElementById('reportArea');
+      if (!area) return;
+      Array.prototype.slice.call(area.querySelectorAll('[data-image-ref]')).forEach(function (el) {
+        if (el.getAttribute('data-image-ref') !== ref) return;
+        if (Object.prototype.hasOwnProperty.call(reportImages, ref)) setImageElement(el, reportImages[ref]);
+        else if (imageFailed[ref]) setImageElement(el, undefined);
       });
     }
 
+    function updateImageStatus() {
+      var status = document.getElementById('imageStatus');
+      if (!status) return;
+      var area = document.getElementById('reportArea');
+      var pending = area && state.view === 'records' ? area.querySelectorAll('[data-image-ref]').length : 0;
+      var failed = area && state.view === 'records' ? area.querySelectorAll('[data-image-failed]').length : 0;
+      if (!pending) {
+        status.hidden = true;
+        status.innerHTML = '';
+        return;
+      }
+      status.hidden = false;
+      if (imageQueueRunning) {
+        status.textContent = 'Loading photos… ' + pending + ' remaining. The records are ready to view.';
+      } else {
+        status.innerHTML = esc(pending + ' photo' + (pending === 1 ? '' : 's') + ' could not be loaded.') +
+          ' <button type="button" id="retryImagesBtn" class="ghost">Retry photos</button>';
+        if (!failed) status.innerHTML = esc(pending + ' photo' + (pending === 1 ? '' : 's') + ' waiting to load.') +
+          ' <button type="button" id="retryImagesBtn" class="ghost">Load photos</button>';
+        document.getElementById('retryImagesBtn').addEventListener('click', function () { ensureReportImages(true); });
+      }
+    }
+
+    function currentDeferredRefs() {
+      var area = document.getElementById('reportArea');
+      var refs = [];
+      var seen = Object.create(null);
+      if (!area || state.view !== 'records') return refs;
+      Array.prototype.forEach.call(area.querySelectorAll('[data-image-ref]'), function (el) {
+        var ref = el.getAttribute('data-image-ref');
+        if (ref && !seen[ref]) { seen[ref] = true; refs.push(ref); }
+      });
+      return refs;
+    }
+
+    function fetchImageBatch(refs, attempt) {
+      var type = refs[0].split(':')[1];
+      var source = reportSource;
+      var store = reportImages;
+      var join = source.url.indexOf('?') === -1 ? '?' : '&';
+      var url = source.url + join + 'action=reportImages&type=' + encodeURIComponent(type) +
+        '&images=' + encodeURIComponent(JSON.stringify(refs)) +
+        (source.token ? '&token=' + encodeURIComponent(source.token) : '');
+
+      function fail(permanent) {
+        if (!permanent && (attempt || 0) < 1 && store === reportImages) {
+          return new Promise(function (resolve) { setTimeout(resolve, 700); }).then(function () {
+            return fetchImageBatch(refs, (attempt || 0) + 1);
+          });
+        }
+        refs.forEach(function (ref) {
+          if (store === reportImages) {
+            imageFailed[ref] = true;
+            updateDeferredElements(ref);
+          }
+        });
+      }
+      return jsonp(url, 30000).then(function (data) {
+        if (store !== reportImages) return;
+        if (!data || data.status !== 'ok' || !Array.isArray(data.images)) {
+          return fail(!!(data && (data.code === 'key' || data.code === 'nokey' || data.code === 'changed')));
+        }
+        var received = Object.create(null);
+        data.images.forEach(function (item) {
+          if (!item || refs.indexOf(item.ref) === -1) return;
+          received[item.ref] = true;
+          reportImages[item.ref] = String(item.value || '');
+          delete imageFailed[item.ref];
+          updateDeferredElements(item.ref);
+        });
+        var remaining = Array.isArray(data.remaining) ? data.remaining.filter(function (r) { return refs.indexOf(r) !== -1; }) : [];
+        refs.forEach(function (ref) {
+          if (!received[ref] && remaining.indexOf(ref) === -1) {
+            imageFailed[ref] = true;
+            updateDeferredElements(ref);
+          }
+        });
+        if (remaining.length) {
+          if (!data.images.length) {
+            return fail(false);
+          }
+          return fetchImageBatch(remaining, 0);
+        }
+      }).catch(function () { return fail(false); });
+    }
+
+    function ensureReportImages(retryFailed) {
+      if (imageQueueRunning && !retryFailed) {
+        return imageQueueRunning.then(function () {
+          var left = currentDeferredRefs().filter(function (r) { return !imageFailed[r] && !Object.prototype.hasOwnProperty.call(reportImages, r); });
+          if (left.length) return ensureReportImages(false);
+        });
+      }
+      if (imageQueueRunning && retryFailed) {
+        return imageQueueRunning.then(function () { return ensureReportImages(true); });
+      }
+      if (retryFailed) {
+        currentDeferredRefs().forEach(function (ref) { delete imageFailed[ref]; });
+        Array.prototype.forEach.call(document.querySelectorAll('#reportArea [data-image-ref]'), function (el) {
+          el.removeAttribute('data-image-failed');
+          el.classList.remove('image-failed');
+          el.textContent = 'Loading photo…';
+        });
+      }
+      if (!currentDeferredRefs().some(function (r) { return !imageFailed[r]; })) {
+        updateImageStatus();
+        return Promise.resolve();
+      }
+
+      function nextBatch() {
+        var refs = currentDeferredRefs().filter(function (r) {
+          return !imageFailed[r] && !Object.prototype.hasOwnProperty.call(reportImages, r) && !imageJobs[r];
+        });
+        if (!refs.length) return [];
+        var type = refs[0].split(':')[1];
+        var limit = type === 'insect' ? 3 : 10;
+        var batch = [];
+        for (var i = 0; i < refs.length && batch.length < limit; i++) {
+          if (refs[i].split(':')[1] !== type) continue;
+          var candidate = batch.concat([refs[i]]);
+          if (batch.length && encodeURIComponent(JSON.stringify(candidate)).length > 3000) break;
+          batch = candidate;
+        }
+        batch.forEach(function (r) { imageJobs[r] = true; });
+        return batch;
+      }
+
+      function worker() {
+        var batch = nextBatch();
+        if (!batch.length) return Promise.resolve();
+        var jobs = imageJobs;
+        return fetchImageBatch(batch, 0).then(function () {
+          batch.forEach(function (r) { delete jobs[r]; });
+          updateImageStatus();
+          return worker();
+        });
+      }
+      imageQueueRunning = Promise.resolve().then(function () {
+        return Promise.all([worker(), worker()]);
+      }).then(function () {
+        imageQueueRunning = null;
+        markTrapPhotoOrientation(document.getElementById('reportArea'));
+        updateImageStatus();
+      });
+      updateImageStatus();
+      return imageQueueRunning;
+    }
+
+    function fallbackImage(img) {
+      if (!img || img.tagName !== 'IMG') return;
+      var src = img.getAttribute('src') || '';
+      var id = img.getAttribute('data-drive-id') || '';
+      if (!id) {
+        var m = src.match(/^https:\/\/lh3\.googleusercontent\.com\/d\/([A-Za-z0-9_-]+)/) ||
+          src.match(/[?&]id=([A-Za-z0-9_-]+)/);
+        if (m && /(lh3\.googleusercontent\.com|drive\.google\.com)/.test(src)) {
+          id = m[1];
+          img.setAttribute('data-drive-id', id);
+        }
+      }
+      var step = Number(img.getAttribute('data-fallback') || 0);
+      var options = id ? [
+        'https://lh3.googleusercontent.com/d/' + id,
+        'https://drive.google.com/thumbnail?id=' + id + '&sz=w2048',
+        'https://drive.google.com/uc?export=view&id=' + id
+      ] : [];
+      while (step < options.length) {
+        var next = options[step++];
+        img.setAttribute('data-fallback', String(step));
+        if (next !== src) {
+          img.src = next;
+          return;
+        }
+      }
+      markImageUnavailable(img);
+    }
+
+    function markImageUnavailable(img) {
+      if (!img.parentNode) return;
+      var note = document.createElement('span');
+      note.className = 'image-unavailable' + (img.classList.contains('trap-photo') ? ' trap-unavailable' : '');
+      note.textContent = /signature/i.test(img.getAttribute('alt') || '') ? 'Signature unavailable' : 'Photo unavailable';
+      var sheet = img.closest('.trap-sheet');
+      if (sheet) sheet.classList.remove('landscape-photo');
+      img.parentNode.replaceChild(note, img);
+    }
+
+    function waitForDisplayedImages(timeoutMs) {
+      var area = document.getElementById('reportArea');
+      var deadline = Date.now() + (timeoutMs || 15000);
+      function check() {
+        var imgs = Array.prototype.slice.call(area.querySelectorAll('img'));
+        imgs.forEach(function (img) {
+          if (img.getAttribute('loading') === 'lazy') img.setAttribute('loading', 'eager');
+        });
+        var pending = imgs.filter(function (img) { return !img.complete; });
+        if (!pending.length) {
+          markTrapPhotoOrientation(area);
+          var decoded = imgs.filter(function (img) { return img.naturalWidth && typeof img.decode === 'function'; }).map(function (img) {
+            return img.decode().catch(function () {});
+          });
+          var remaining = Math.max(0, deadline - Date.now());
+          return Promise.race([
+            Promise.all(decoded),
+            new Promise(function (resolve) { setTimeout(resolve, Math.min(remaining, 2000)); })
+          ]).then(function () { return true; });
+        }
+        if (Date.now() >= deadline) return Promise.resolve(false);
+        return new Promise(function (resolve) { setTimeout(resolve, 100); }).then(check);
+      }
+      return check();
+    }
+
+    function printStatus(message, ready) {
+      var box = document.getElementById('printStatus');
+      if (!box) return;
+      var btn = document.getElementById('printBtn');
+      if (btn) btn.disabled = !!printBusy;
+      if (!message) {
+        box.hidden = true;
+        box.innerHTML = '';
+        return;
+      }
+      box.hidden = false;
+      box.innerHTML = '<p>' + esc(message) + '</p>' +
+        (ready ? '<button type="button" class="secondary" id="printNowBtn">Print now / Save as PDF</button> ' : '') +
+        (ready && ready !== 'printing' ? '<button type="button" class="ghost" id="retryPrintBtn">Retry loading photos</button>' : '');
+      var now = document.getElementById('printNowBtn');
+      if (now) now.addEventListener('click', function () { invokePrint(true); });
+      var retry = document.getElementById('retryPrintBtn');
+      if (retry) retry.addEventListener('click', function () { printStatus(''); ensureReportImages(true).then(printReport); });
+    }
+
+    function cancelPrinting() {
+      printSequence++;
+      printBusy = false;
+      printStatus('');
+    }
+
+    function isMobilePrintDevice() {
+      var ua = navigator.userAgent || '';
+      return /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    }
+
+    function preparePrintContent() {
+      var special = state.view === 'services' || state.view === 'faults';
+      if (!special) {
+        var signature = JSON.stringify(currentFilters());
+        if (!renderedFilters || renderedFilters !== signature) render();
+        else {
+          var printed = document.querySelector('#reportArea .printed-on');
+          if (printed) printed.textContent = 'Date printed: ' + niceDateTime(new Date());
+          markTrapPhotoOrientation(document.getElementById('reportArea'));
+        }
+      }
+    }
+
+    function reportPrintProblem() {
+      if (state.view === 'services' || state.view === 'faults') return '';
+      var f = currentFilters();
+      var failed = state.failedTypes || [];
+      var selectedFailed = f.type === 'all' ? [] : failed.filter(function (t) { return t === f.type; });
+      if (selectedFailed.length) {
+        var count = applyFilters(state.rows, f).length;
+        if (!count) return 'Could not load ' + (TITLES[f.type] || f.type) + ' from the Google Sheet, so there is nothing to print. Press Load records to try again.';
+      }
+      if (state.source === 'error' && !state.rows.length) {
+        return 'Could not load the report from the Google Sheet. Press Load records to try again.';
+      }
+      return '';
+    }
+
+    function invokePrint(force) {
+      if (state.view === 'records') {
+        var signature = JSON.stringify(currentFilters());
+        if (renderedFilters !== signature) {
+          printReport();
+          return;
+        }
+      }
+      closePhotoLightbox();
+      var btn = document.getElementById('printBtn');
+      if (btn) btn.disabled = false;
+      try {
+        if (typeof window.print !== 'function') throw new Error('Printing is not available');
+        // Keep the current page: no popup is needed, so popup blockers cannot stop printing.
+        if (force) printStatus('');
+        window.print();
+      } catch (err) {
+        printBusy = false;
+        var box = document.getElementById('printStatus');
+        box.hidden = false;
+        box.innerHTML = '<p>This browser could not open printing. Open this page in Safari or Chrome, then use Share or the browser menu and choose Print or Save as PDF.</p>' +
+          '<button type="button" class="secondary" id="printNowBtn">Print now / Save as PDF</button>';
+        document.getElementById('printNowBtn').addEventListener('click', function () { invokePrint(true); });
+      }
+    }
+
+    function printReport() {
+      if (printBusy) return Promise.resolve();
+      var sequence = ++printSequence;
+      var hadPending = !!pendingReportLoad;
+      printStatus('');
+
+      function readyToPrint(afterWait) {
+        if (sequence !== printSequence) return;
+        if (state.view !== 'services' && state.view !== 'faults' && !state.loaded) {
+          printBusy = false;
+          printStatus('The report could not be loaded. Press Load records to try again.');
+          return;
+        }
+        preparePrintContent();
+        var problem = reportPrintProblem();
+        if (problem) {
+          printBusy = false;
+          printStatus(problem);
+          return;
+        }
+        var area = document.getElementById('reportArea');
+        var deferred = currentDeferredRefs();
+        var unloaded = Array.prototype.some.call(area.querySelectorAll('img'), function (img) { return !img.complete; });
+        if (!afterWait && !deferred.length && !unloaded) {
+          printBusy = false;
+          invokePrint(false);
+          return;
+        }
+        printBusy = true;
+        printStatus('Preparing the report and loading photos…');
+        var preparedFilters = renderedFilters;
+        var preparedView = state.view;
+        return ensureReportImages(false).then(function () {
+          if (sequence !== printSequence) return;
+          return waitForDisplayedImages(15000);
+        }).then(function (imagesReady) {
+          if (sequence !== printSequence) return;
+          printBusy = false;
+          if (state.view !== preparedView || (state.view === 'records' && JSON.stringify(currentFilters()) !== preparedFilters)) {
+            printStatus('The report filters changed. Press Print report again.');
+            return;
+          }
+          var missing = currentDeferredRefs().length + document.querySelectorAll('#reportArea .image-unavailable').length;
+          if (!imagesReady || missing) {
+            printStatus('Some photos could not be loaded. You can retry them, or print the report with the available photos.', 'missing');
+            return;
+          }
+          // Mobile browsers may ignore print() after an asynchronous wait.
+          // A second tap gives them a direct user action.
+          if (isMobilePrintDevice()) {
+            var activation = navigator.userActivation;
+            if (activation && activation.isActive && !hadPending) {
+              // Keep a manual option in case the phone does not open the dialog.
+              printStatus('If the print window did not open, tap below to print or save as PDF.', 'printing');
+              invokePrint(false);
+            } else {
+              printStatus('The report and its photos are ready.', 'printing');
+            }
+            return;
+          }
+          var activationDesktop = navigator.userActivation;
+          if (activationDesktop && !activationDesktop.isActive) {
+            printStatus('The report and its photos are ready.', 'printing');
+            return;
+          }
+          printStatus('');
+          invokePrint(false);
+        }).catch(function (err) {
+          if (sequence !== printSequence) return;
+          printBusy = false;
+          printStatus('Could not prepare the report for printing: ' + (err && err.message ? err.message : err));
+        });
+      }
+
+      var special = state.view === 'services' || state.view === 'faults';
+      if (!special && (pendingReportLoad || !state.loaded)) {
+        var loading = pendingReportLoad;
+        if (!loading) {
+          loading = loadRecords();
+          // loadRecords cancels any previous print preparation.
+          sequence = printSequence;
+        }
+        var mySequence = sequence;
+        hadPending = true;
+        printBusy = true;
+        printStatus('Loading the report before printing…');
+        return Promise.resolve(loading).then(function () {
+          if (mySequence !== printSequence) return;
+          return readyToPrint(true);
+        });
+      }
+      return readyToPrint(false);
+    }
 
     // ---- Services due (Dec 2026): Overdue and Due soon from the Service Schedule tab ----
     var SVC = global.KinaginService;
@@ -1979,6 +2678,7 @@
     }
 
     function loadServicesDue() {
+      startOtherReport('services');
       saveUrl();
       var url = getSyncUrl();
       var cached = cachedAssets();
@@ -2075,6 +2775,7 @@
     }
 
     function loadOpenFaults() {
+      startOtherReport('faults');
       saveUrl();
       var url = getSyncUrl();
       var cached = cachedFaults();
@@ -2159,17 +2860,15 @@
       document.getElementById('loadBtn').addEventListener('click', function () { state.view = 'records'; loadRecords(); });
       document.getElementById('servicesDueBtn').addEventListener('click', function () { loadServicesDue(); });
       document.getElementById('openFaultsBtn').addEventListener('click', function () { loadOpenFaults(); });
-      document.getElementById('printBtn').addEventListener('click', function () {
-        if (state.view === 'services') { window.print(); return; }
-        if (!state.loaded) {
-          loadRecords().then(function () { window.print(); });
-          return;
-        }
-        render();
-        window.print();
-      });
+      document.getElementById('printBtn').addEventListener('click', function () { printReport(); });
       document.getElementById('csvBtn').addEventListener('click', exportCsv);
-      document.getElementById('reportType').addEventListener('change', function () { if (state.loaded) render(); });
+      document.getElementById('reportType').addEventListener('change', function () {
+        cancelPrinting();
+        if (state.loaded || pendingReportLoad) {
+          if (getSyncUrl()) loadReport(true);
+          else if (state.loaded) render();
+        }
+      });
       document.getElementById('blockFilter').addEventListener('change', function () { if (state.loaded) render(); });
       document.getElementById('personFilter').addEventListener('change', function () { if (state.loaded) render(); });
       document.getElementById('searchFilter').addEventListener('input', function () { if (state.loaded) render(); });
@@ -2181,6 +2880,16 @@
       var reportArea = document.getElementById('reportArea');
       if (reportArea) {
         reportArea.addEventListener('click', function (ev) {
+          var target = ev.target && ev.target.closest ? ev.target : null;
+          if (target && target.closest('[data-show-trap-photos]')) {
+            document.getElementById('includePhotos').checked = true;
+            render();
+            return;
+          }
+          if (target && target.closest('[data-all-dates]')) {
+            setPreset('all', true);
+            return;
+          }
           var img = ev.target && ev.target.closest ? ev.target.closest('img.trap-photo') : null;
           if (!img) return;
           ev.preventDefault();
@@ -2205,7 +2914,20 @@
         if (!btn) return;
         setPreset(btn.getAttribute('data-preset'), true);
       });
+      window.addEventListener('beforeprint', function () {
+        closePhotoLightbox();
+        markTrapPhotoOrientation(document.getElementById('reportArea'));
+      });
       setPrintOrientation(true);
+    }
+
+    function attachImageHandlers(root) {
+      if (!root || root.__imageHandlers) return;
+      root.__imageHandlers = true;
+      root.addEventListener('error', function (ev) {
+        var img = ev.target;
+        if (img && img.tagName === 'IMG') fallbackImage(img);
+      }, true);
     }
 
     var api = {

@@ -74,11 +74,11 @@ const root = path.join(__dirname, '..');
   check('index.html loads sounds.js', html.includes('<script src="sounds.js"></script>'));
   check('sounds.js precached', sw.includes("'./sounds.js'"));
   check('spray-calc.js still precached', sw.includes("'./spray-calc.js'"));
-  check('service worker cache kinagin-v32', sw.includes("const CACHE = 'kinagin-v32'"));
+  check('service worker cache kinagin-v33', sw.includes("const CACHE = 'kinagin-v33'"));
   check('sound toggle in the footer', /<footer>[\s\S]*id="soundToggle"[\s\S]*<\/footer>/.test(html));
   check('ting after a record is stored', /if \(!storeRecord\(record\)\) return;\s*\/\/[^\n]*\n\s*if \(window\.KinaginSounds\) KinaginSounds\.ting\(\);/.test(html));
   check('calculator copy buzzes when not filled in', fs.readFileSync(path.join(root, 'spray-calc.js'), 'utf8').includes("KinaginSounds.buzz(); note.textContent = 'Fill in the calculator first.'"));
-  check('Apps Script unchanged (version 15)', /var SCRIPT_VERSION = 15;/.test(fs.readFileSync(path.join(root, 'GoogleAppsScript.js'), 'utf8')));
+  check('Apps Script unchanged (version 16)', /var SCRIPT_VERSION = 16;/.test(fs.readFileSync(path.join(root, 'GoogleAppsScript.js'), 'utf8')));
 
   console.log(failures ? failures + ' FAILED' : 'ALL PASSED');
   process.exit(failures ? 1 : 0);
