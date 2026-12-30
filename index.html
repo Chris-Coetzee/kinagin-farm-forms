@@ -1203,7 +1203,7 @@
           </select>
         </div>
                 <div class="field" id="fuelVehicleBox"><label>Vehicle or machine</label>
-          <select name="vehiclePick" id="fuelVehicle" required onchange="fuelVehicleChanged()"></select>
+          <select name="vehiclePick" id="fuelVehicle" required onchange="fuelVehiclePicked()"></select>
           <p class="note">List from the asset register. Not on the list? Choose Other and say what it was in Notes.</p>
         </div>
         <div class="field"><label>Filled from</label>
@@ -1215,6 +1215,7 @@
             <option>Service station</option>
           </select>
           <p class="note" id="fuelSourceNote" style="display:none;"></p>
+          <p class="note" id="fuelTrailerPickNote" style="display:none;">Filling the diesel trailer: add the machines this diesel is going to below. Filling a machine from the trailer? Pick that machine instead and choose 'From the diesel trailer (into a machine)'.</p>
         </div>
         <div class="field" id="fuelDestBox" style="display:none;">
           <label>Machines getting this diesel (at least one)</label>
@@ -3108,6 +3109,7 @@
         const fuelReadingProblem = readingFormatProblem(form);
         if (fuelReadingProblem) return fuelReadingProblem;
         const kind = fuelSourceKind();
+        if (kind === 'trailerOut' && isTrailerVehicle(fuelPick.value)) return 'The diesel trailer cannot be filled from itself. To fill the diesel trailer, choose "Diesel trailer – fill the trailer from the bowser" under Filled from. To fill a machine from the trailer, pick that machine under Vehicle or machine.';
         const fuelAsset = pickedAsset(fuelPick);
         let destLinesOk = null;
         if (kind === 'trailerFill') {
@@ -4320,6 +4322,48 @@
     const TRAILER_FILL = 'Diesel trailer – fill the trailer from the bowser';
     const TRAILER_OUT = 'From the diesel trailer (into a machine)';
     const DIESEL_TRAILER = { id: 'OM30', name: '2000l Diesel Trailer' };
+    const TRAILER_VEHICLE = 'asset:' + DIESEL_TRAILER.id;
+    // The diesel trailer is also listed under "Vehicle or machine" (Dec 2026). Picking it there means the trailer is
+    // being filled from the bowser, so "Filled from" is set to TRAILER_FILL and the usual trailer-fill flow runs.
+    function isTrailerVehicle(v) { return String(v || '').toLowerCase() === TRAILER_VEHICLE.toLowerCase(); }
+    function trailerPickedAsVehicle() { const sel = document.getElementById('fuelVehicle'); return !!sel && isTrailerVehicle(sel.value); }
+    function fuelVehiclePicked() {
+      const petrol = document.querySelector('#fuel form').elements['fuelType'].value === 'Petrol';
+      const src = document.getElementById('fuelSource');
+      if (!petrol && trailerPickedAsVehicle() && src.value !== TRAILER_FILL) { src.value = TRAILER_FILL; fuelSourceChanged(); }
+      fuelVehicleChanged();
+      updateTrailerPickNote();
+    }
+    function updateTrailerPickNote() {
+      const note = document.getElementById('fuelTrailerPickNote');
+      if (note) note.style.display = trailerPickedAsVehicle() ? '' : 'none';
+    }
+    // Adds "2000l Diesel Trailer (OM30)" to the Vehicle or machine list unless the asset register already has OM30.
+    function addTrailerVehicleOption(select) {
+      const existing = Array.prototype.find.call(select.options, function (o) { return isTrailerVehicle(o.value); });
+      if (existing) { existing.textContent = DIESEL_TRAILER.name + ' (' + DIESEL_TRAILER.id + ')'; return; }
+      const opt = document.createElement('option');
+      opt.value = TRAILER_VEHICLE;
+      opt.textContent = DIESEL_TRAILER.name + ' (' + DIESEL_TRAILER.id + ')';
+      const other = Array.prototype.find.call(select.children, function (c) { return c.tagName === 'OPTGROUP' && c.label === 'Other equipment'; });
+      const grp = document.createElement('optgroup');
+      grp.label = 'Diesel trailer';
+      grp.appendChild(opt);
+      if (other) select.insertBefore(grp, other); else select.appendChild(grp);
+    }
+    function refreshTrailerVehicleOption() {
+      const select = document.getElementById('fuelVehicle');
+      if (!select) return;
+      const petrol = document.querySelector('#fuel form').elements['fuelType'].value === 'Petrol';
+      Array.prototype.forEach.call(select.options, function (o) {
+        if (isTrailerVehicle(o.value)) { o.hidden = petrol; o.disabled = petrol; }
+      });
+      Array.prototype.forEach.call(select.children, function (c) {
+        if (c.tagName === 'OPTGROUP' && c.label === 'Diesel trailer') c.hidden = petrol;
+      });
+      if (petrol && isTrailerVehicle(select.value)) { select.value = ''; fuelVehicleChanged(); }
+      updateTrailerPickNote();
+    }
     function fuelSourceKind() {
       const v = document.getElementById('fuelSource').value;
       return v === 'Farm bowser' ? 'bowser' : v === TRAILER_FILL ? 'trailerFill' : v === TRAILER_OUT ? 'trailerOut' : 'other';
@@ -4493,7 +4537,8 @@
       destBox.style.display = fill ? '' : 'none';
       if (fill && !document.querySelector('#fuelDestLines .dest-line')) { addDestLine(); return; }
       // A trailer fill asks for the destination machines instead of the vehicle (and has its own reading boxes per machine).
-      document.getElementById('fuelVehicleBox').style.display = fill ? 'none' : '';
+      // ...unless the trailer itself was picked there: keep it visible so the worker can see and change the choice.
+      document.getElementById('fuelVehicleBox').style.display = (fill && !trailerPickedAsVehicle()) ? 'none' : '';
       setRequired(document.getElementById('fuelVehicle'), !fill);
       if (!fill) setRequired(document.getElementById('fuelNotes'), document.getElementById('fuelVehicle').value === 'Other');
       refreshDestLines(fill);
@@ -4637,7 +4682,9 @@
       select.innerHTML = '<option value="">Select vehicle or machine</option>' + groupedAssetOptions(assets) +
         '<optgroup label="Other equipment">' + FUEL_EXTRAS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') +
         '<option value="Other">Other</option></optgroup>';
+      addTrailerVehicleOption(select);
       if (previous && Array.prototype.some.call(select.options, function (o) { return o.value === previous; })) select.value = previous;
+      refreshTrailerVehicleOption();
       document.querySelectorAll('#fuelDestLines .dest-machine').forEach(function (dest) {
         const prevDest = dest.value;
         dest.innerHTML = destOptionsHtml();
@@ -4852,6 +4899,7 @@
         if (o.value === TRAILER_FILL || o.value === TRAILER_OUT) { o.hidden = petrol; o.disabled = petrol; }
       });
       if (petrol && isTrailerKind(fuelSourceKind())) src.value = 'Farm bowser';
+      refreshTrailerVehicleOption();
       fuelSourceChanged();
     }
 
@@ -4876,6 +4924,7 @@
         applyDieselOpening();
         document.getElementById('openingTotal').placeholder = '';
       }
+      updateTrailerPickNote();
       updateFuelMeterBoxes();
     }
 
