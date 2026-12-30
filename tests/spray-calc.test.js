@@ -62,7 +62,7 @@ check('rate unit text', S.rateUnitText('mL', 'dilution') === 'mL/100 L' && S.rat
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-check('service worker cache kinagin-v32', sw.includes("const CACHE = 'kinagin-v32'"));
+check('service worker cache kinagin-v33', sw.includes("const CACHE = 'kinagin-v33'"));
 check('spray-calc.js precached', sw.includes("'./spray-calc.js'"));
 check('spray-calc.js loaded by index.html', html.includes('<script src="spray-calc.js"></script>'));
 check('home tile Spray Calculator under Spraying & Crop', /data-cat="spray"[\s\S]*openForm\('spraycalc'\)[\s\S]*<\/details>/.test(html));
@@ -70,7 +70,7 @@ check('Calculator button inside the Spray form', /id="spray"[\s\S]*id="sprayCalc
 check('label note text', S.NOTE === 'Always check the product label. This calculator is a guide.');
 check('calculator never posts to the Sheet', !/fetch\(|XMLHttpRequest|jsonp|sendRecord|saveForm/.test(fs.readFileSync(path.join(root, 'spray-calc.js'), 'utf8')));
 const gas = fs.readFileSync(path.join(root, 'GoogleAppsScript.js'), 'utf8');
-check('Apps Script still version 15', /var SCRIPT_VERSION = 15;/.test(gas));
+check('Apps Script still version 16', /var SCRIPT_VERSION = 16;/.test(gas));
 
 console.log(failures ? failures + ' FAILED' : 'ALL PASSED');
 process.exit(failures ? 1 : 0);

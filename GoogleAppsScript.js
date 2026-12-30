@@ -147,7 +147,7 @@
  * Version: New version > Deploy. Keep the same deployment so the URL does not change.
  */
 
-var SCRIPT_VERSION = 15;
+var SCRIPT_VERSION = 16;
 
 var SHEET_NAMES = {
   'spray': 'Spray Records',
@@ -2696,6 +2696,137 @@ function formatCell(cell, header, tz) {
   return cell === null || cell === undefined ? '' : cell;
 }
 
+// Version 16: report reads leave embedded photos in the Sheet. The report page
+// downloads small record lists first, then only the images in the chosen view.
+function reportImageHeader(h) { return /photo|signature/i.test(String(h || '')); }
+function reportImageIdentity(obj) {
+  return String(obj['Record ID'] || obj['Timestamp'] || '');
+}
+function reportImageMarker(type, row, col, obj) {
+  return 'kinagin-image:' + type + ':' + row + ':' + col + ':' + encodeURIComponent(reportImageIdentity(obj));
+}
+
+function reportImageBackup(ss, type) {
+  var known = Object.create(null);
+  try {
+    var full = ss.getSheetByName('FullRecords');
+    if (!full || full.getLastRow() < 2) return known;
+    var data = full.getRange(2, 2, full.getLastRow() - 1, 2).getValues();
+    data.forEach(function (r) {
+      if (String(r[0]) !== type) return;
+      try {
+        var d = JSON.parse(String(r[1] || '{}'));
+        if (d.recordId) known[String(d.recordId)] = d.photo || '';
+        if (d.id !== undefined && d.id !== null && d.id !== '') {
+          known['KF-' + type.toUpperCase() + '-' + d.id] = d.photo || '';
+        }
+      } catch (e) { /* manual or damaged backup row */ }
+    });
+  } catch (e) { /* if the backup cannot be read, check photos when they are opened */ }
+  return known;
+}
+
+function readLightReport(ss, sheet, type) {
+  var lastRow = sheet.getLastRow(), lastCol = sheet.getLastColumn();
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h); });
+  var values = [];
+  for (var i = 1; i < lastRow; i++) values.push(new Array(lastCol));
+  // Most insect trap photos are stored inline. Skip that column for the summary;
+  // FullRecords says whether each record saved a photo.
+  function skipped(j) { return type === 'insect' && headers[j] === 'Photo'; }
+  for (var start = 0; start < lastCol; ) {
+    if (skipped(start)) { start++; continue; }
+    var end = start;
+    while (end + 1 < lastCol && !skipped(end + 1)) end++;
+    var part = sheet.getRange(2, start + 1, lastRow - 1, end - start + 1).getValues();
+    for (var r = 0; r < part.length; r++) {
+      for (var c = start; c <= end; c++) values[r][c] = part[r][c - start];
+    }
+    start = end + 1;
+  }
+  var backup = type === 'insect' ? reportImageBackup(ss, type) : {};
+  var tz = Session.getScriptTimeZone();
+  var rows = [];
+  values.forEach(function (r, i) {
+    if (!r.some(function (cell) { return cell !== '' && cell !== null && cell !== undefined; })) return;
+    var obj = {};
+    headers.forEach(function (h, j) { obj[h] = formatCell(r[j], h, tz); });
+    headers.forEach(function (h, j) {
+      if (!reportImageHeader(h)) return;
+      var value = obj[h];
+      if (skipped(j)) {
+        var id = String(obj['Record ID'] || '');
+        if (id && Object.prototype.hasOwnProperty.call(backup, id)) {
+          var saved = String(backup[id] || '');
+          if (!saved) { obj[h] = ''; return; }
+        }
+        obj[h] = reportImageMarker(type, i + 2, j + 1, obj);
+      } else if (typeof value === 'string' && value.indexOf('data:image/') === 0) {
+        obj[h] = reportImageMarker(type, i + 2, j + 1, obj);
+      }
+    });
+    rows.push(obj);
+  });
+  return { status: 'ok', type: type, sheet: SHEET_NAMES[type], headers: headers, rows: rows, version: SCRIPT_VERSION, light: true };
+}
+
+function readReportImages(params, type) {
+  var bad = keyProblem(params.token);
+  if (bad) return bad;
+  if (!type || !SHEET_NAMES[type] || isIca30Type(type)) return { status: 'error', message: 'Unknown report type.' };
+  var refs;
+  try { refs = JSON.parse(String(params.images || '[]')); } catch (e) { refs = null; }
+  if (!Array.isArray(refs) || refs.length > 30) return { status: 'error', message: 'Invalid photo request.' };
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAMES[type]);
+  if (!sheet || sheet.getLastRow() < 2) return { status: 'error', message: 'Report records are no longer in the Sheet. Load records again.' };
+  var lastRow = sheet.getLastRow(), lastCol = sheet.getLastColumn();
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h); });
+  var tz = Session.getScriptTimeZone();
+  var idCol = headers.indexOf('Record ID'), tsCol = headers.indexOf('Timestamp');
+
+  var parsed = [];
+  for (var i = 0; i < refs.length; i++) {
+    var marker = String(refs[i] || '');
+    var m = marker.match(/^kinagin-image:([a-z0-9]+):(\d+):(\d+):(.*)$/);
+    var row = m ? Number(m[2]) : 0, col = m ? Number(m[3]) : 0;
+    if (!m || m[1] !== type || row < 2 || row > lastRow || col < 1 || col > lastCol || !reportImageHeader(headers[col - 1])) {
+      return { status: 'error', code: 'changed', message: 'The report changed. Load records again.' };
+    }
+    parsed.push({ marker: marker, row: row, col: col });
+  }
+
+  // Read only the identity columns, and group nearby image cells into one read.
+  var identities = {};
+  [idCol, tsCol].forEach(function (c) {
+    if (c >= 0) identities[c] = sheet.getRange(2, c + 1, lastRow - 1, 1).getValues();
+  });
+
+  var images = [], remaining = [], size = 0, cache = {};
+  for (var k = 0; k < parsed.length; k++) {
+    var p = parsed[k];
+    if (size >= 1800000) { remaining.push(p.marker); continue; }
+    var identity = {};
+    if (idCol >= 0) identity['Record ID'] = formatCell(identities[idCol][p.row - 2][0], 'Record ID', tz);
+    if (!identity['Record ID'] && tsCol >= 0) identity['Timestamp'] = formatCell(identities[tsCol][p.row - 2][0], 'Timestamp', tz);
+    if (reportImageMarker(type, p.row, p.col, identity) !== p.marker) {
+      return { status: 'error', code: 'changed', message: 'The report changed. Load records again.' };
+    }
+    var key = p.row + ':' + p.col;
+    if (!Object.prototype.hasOwnProperty.call(cache, key)) {
+      var count = 1;
+      // Batch a short run from the same column.
+      while (count < 4 && parsed.some(function (q) { return q.col === p.col && q.row === p.row + count; })) count++;
+      var chunk = sheet.getRange(p.row, p.col, count, 1).getValues();
+      chunk.forEach(function (cell, n) { cache[(p.row + n) + ':' + p.col] = String(cell[0] || ''); });
+    }
+    var value = cache[key];
+    images.push({ ref: p.marker, value: value });
+    size += value.length;
+  }
+  return { status: 'ok', type: type, images: images, remaining: remaining, version: SCRIPT_VERSION };
+}
+
 function doGet(e) {
   try {
     var params = (e && e.parameter) ? e.parameter : {};
@@ -2758,7 +2889,9 @@ function doGet(e) {
       }
     } else if (params.ping) {
       // Open on purpose (no data): lets a phone check the address and the script version.
-      result = { status: 'ok', version: SCRIPT_VERSION, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true, readings: true, lastMeter: true, petrolMeter: true, fuelStock: true };
+      result = { status: 'ok', version: SCRIPT_VERSION, lightReports: true, dedupe: true, tokenRequired: true, keyConfigured: !!expected, pinUsers: true, employees: true, assets: true, servicing: true, chemicals: true, readings: true, lastMeter: true, petrolMeter: true, fuelStock: true };
+    } else if (params.action === 'reportImages') {
+      result = readReportImages(params, type);
     } else if (!type || !SHEET_NAMES[type]) {
       result = { status: 'ok', message: 'Kinagin Farm Forms endpoint is running', version: SCRIPT_VERSION };
     } else if (keyProblem(params.token)) {
@@ -2768,6 +2901,8 @@ function doGet(e) {
       var sheet = ss.getSheetByName(SHEET_NAMES[type]);
       if (!sheet || sheet.getLastRow() < 2) {
         result = { status: 'ok', type: type, sheet: SHEET_NAMES[type], headers: [], rows: [] };
+      } else if (params.lite === '1' && !isIca30Type(type)) {
+        result = readLightReport(ss, sheet, type);
       } else {
         var values = sheet.getDataRange().getValues();
         var headers = values[0].map(function (h) { return String(h); });

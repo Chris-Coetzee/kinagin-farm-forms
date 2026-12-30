@@ -23,8 +23,8 @@ sched.rows = [sched.rows[0]];
 sched.rows.push(sched.rows[0].map((h) => ({ 'Asset ID': 'T22', 'Asset Name': 'John Deere 6110', 'Service Type': 'Engine oil', 'Interval Hours': 250, 'Last Service Date': '2026-10-01', 'Last Service Hours': 1000 }[h] !== undefined ? { 'Asset ID': 'T22', 'Asset Name': 'John Deere 6110', 'Service Type': 'Engine oil', 'Interval Hours': 250, 'Last Service Date': '2026-10-01', 'Last Service Hours': 1000 }[h] : '')));
 
 const ping = t.get({ ping: '1' });
-check('script version 15', t.sandbox.SCRIPT_VERSION === 15);
-check('ping: version 15, prestart:true, faults:true', ping.version === 15 && ping.prestart === true && ping.faults === true, ping);
+check('script version 16', t.sandbox.SCRIPT_VERSION === 16);
+check('ping: version 16, prestart:true, faults:true', ping.version === 16 && ping.prestart === true && ping.faults === true, ping);
 
 // GET faults before anything: creates the tab, empty list, needs the key
 check('faults GET needs the sync key', t.get({ action: 'faults' }).code === 'key');

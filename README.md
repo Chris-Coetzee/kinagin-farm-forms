@@ -311,3 +311,9 @@ Phones with the new app keep working against the old (version 4) script, which i
   The new service type **Fault repair** records a repair without resetting any scheduled service.
 - Report page: new **Open machinery faults** button lists every open fault on the farm.
 - Script version 15 (ping reports prestart:true and faults:true), app cache kinagin-v29. Paste the new script and redeploy as a new version. No setup menu is needed: both tabs are made automatically.
+
+## Insect report loading and printing (version 16, cache kinagin-v33)
+- The Report page loads only the selected form, without embedded photos. Tick **Include photos and signatures**, or press **Show trap photos**, to load full-size photos for the filtered records in small batches.
+- Printing uses the same page (no popup) and waits for photos. If the browser needs another tap, press **Print now / Save as PDF**.
+- Requires Apps Script version 16. Paste the new script and deploy it as a new version of the existing deployment. No Sheet changes or setup menu are needed.
+- Test: node tests/insect-report-form.test.js
